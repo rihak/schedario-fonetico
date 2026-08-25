@@ -1,0 +1,892 @@
+<!--
+  SCHEDARIO TOOL v3 — compressore di numeri lunghi
+  File singolo, offline, zero dipendenze. Safari > Condividi > Aggiungi a Home.
+
+  SCOPO
+  Le 110 caselle (0-9 e 00-99) sono FISSE: sono lo schedario, non si negoziano.
+  Questo tool lavora al livello sopra: trovare UNA parola che copra 3-6 cifre,
+  cosi' un numero lungo occupa un'immagine invece di tre.
+      190  canonico   -> 19 TOPO + 0 SCI        2 immagini
+      190  compresso  -> AUTOBUS                1 immagine
+
+  DUE MODALITA'
+  - ESATTA: la parola codifica esattamente quelle cifre, niente in piu'.
+    Massima pulizia, ma l'italiano copre solo ~57% dei codici a 3 cifre.
+  - PREFISSO: contano solo le prime N consonanti, il resto della parola si ignora.
+    E' la convenzione usata dai sistemi agonistici da 1000 caselle. Copertura ~70%.
+    Sicura perche' si decodifica sempre da un'immagine nota, mai da una parola qualunque.
+
+  TOKENIZER — come si estraggono le regole
+  L'italiano e' ortograficamente trasparente: la grafia determina il suono.
+  Niente dizionario fonetico, basta uno scanner con longest-match-first.
+    1. NORMALIZZA  minuscolo, accenti via, solo [a-z]
+    2. COLLASSA    doppie identiche -> singola (palla->pala): la geminata
+                   e' lo stesso fonema allungato, non due fonemi
+    3. SCANSIONA   priorita' decrescente:
+       gli->5 | gn->2 | sce,sci->0 | sch,sca,sco,scu->0+7 | ch,gh->7 | cq->7
+       gl+vocale-non-i->7+5 | c,g +e|i->6 | c,g +resto->7 | q->7 | x->7+0
+       s,z->0 | t,d->1 | n->2 | m->3 | r->4 | l->5 | f,v->8 | p,b->9 | vocali,h->skip
+  Ambiguita' residua: "gli" letto /gl/ (glicine, negligente) -> lista prefissi.
+
+  LISTA
+  ~3960 sostantivi concreti italiani, filtrati: solo parole da 3+ consonanti,
+  perche' sotto quella soglia decide lo schedario. Estendibile dal tab "Lista",
+  con salvataggio in localStorage ed export in .txt.
+-->
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Schedario Tool</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --line:#262b36; --fg:#e6e9ef; --dim:#8b93a3;
+    --acc:#e1251b; --ok:#3ecf8e; --pill:#1f2430; --warn:#e0a83c;
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#f6f7f9; --panel:#fff; --line:#e2e5ea; --fg:#14171d; --dim:#667085; --pill:#eef1f5; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+       padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  .wrap{max-width:760px;margin:0 auto;padding:16px}
+  h1{font-size:19px;margin:4px 0 2px;letter-spacing:-.2px}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:16px}
+  .tabs{display:flex;gap:6px;margin-bottom:14px}
+  .tabs button{flex:1;padding:10px 6px;border:1px solid var(--line);background:var(--panel);
+    color:var(--dim);border-radius:10px;font-size:13px;font-weight:600;cursor:pointer}
+  .tabs button.on{color:var(--fg);border-color:var(--acc)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:14px;margin-bottom:12px}
+  input[type=text]{width:100%;padding:14px;font-size:24px;border-radius:10px;
+    border:1px solid var(--line);background:var(--bg);color:var(--fg);
+    font-variant-numeric:tabular-nums;letter-spacing:2px;-webkit-appearance:none}
+  input[type=text]:focus{outline:none;border-color:var(--acc)}
+  .modo{display:flex;gap:6px;margin-top:10px}
+  .modo button{flex:1;padding:8px;border:1px solid var(--line);background:var(--bg);
+    color:var(--dim);border-radius:9px;font-size:13px;font-weight:600;cursor:pointer}
+  .modo button.on{color:var(--fg);border-color:var(--ok)}
+  .lbl{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);
+    margin:0 0 9px;font-weight:700;display:flex;justify-content:space-between;align-items:baseline}
+  .lbl span{text-transform:none;letter-spacing:0;font-weight:600;font-size:12px}
+  .chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .ck{background:var(--pill);border-radius:9px;padding:8px 11px;line-height:1.25}
+  .ck b{display:block;font-size:11px;color:var(--acc);font-variant-numeric:tabular-nums;
+    letter-spacing:1px}
+  .ck i{font-style:normal;font-size:15px;font-weight:600}
+  .ck.long{border:1px solid var(--ok)}
+  .ck.long b{color:var(--ok)}
+  .sep{color:var(--dim);font-size:18px}
+  ul.words{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:7px}
+  ul.words li{background:var(--pill);border-radius:8px;padding:8px 12px;font-size:16px}
+  ul.words li em{font-style:normal;color:var(--dim);font-size:11px;margin-left:6px;
+    font-variant-numeric:tabular-nums}
+  .big{font-size:17px;font-weight:600}
+  .empty{color:var(--dim);font-size:14px;margin:0}
+  .gain{font-size:13px;margin:10px 0 0;color:var(--ok);font-weight:600}
+  .gain.none{color:var(--dim);font-weight:400}
+  .sol{padding:9px 0;border-top:1px solid var(--line)}
+  .sol:first-of-type{border-top:none;padding-top:0}
+  .code{font-size:36px;font-weight:700;color:var(--ok);font-variant-numeric:tabular-nums;
+    letter-spacing:3px}
+  .steps{margin-top:10px;font-size:13px;color:var(--dim);line-height:2}
+  .steps u{text-decoration:none;background:var(--pill);border-radius:5px;padding:3px 7px;margin-right:5px}
+  .steps u b{color:var(--acc)}
+  textarea{width:100%;height:100px;background:var(--bg);color:var(--fg);border:1px solid var(--line);
+    border-radius:10px;padding:10px;font-size:13px;font-family:ui-monospace,Menlo,monospace}
+  .btn{padding:10px 14px;border-radius:9px;border:1px solid var(--line);background:var(--pill);
+    color:var(--fg);font-size:14px;font-weight:600;cursor:pointer}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  .note{font-size:12px;color:var(--dim);margin-top:8px;line-height:1.6}
+  .warn{color:var(--warn)}
+  table.stat{width:100%;border-collapse:collapse;font-size:14px}
+  table.stat td,table.stat th{padding:6px 0;border-bottom:1px solid var(--line);text-align:right}
+  table.stat td:first-child,table.stat th:first-child{text-align:left}
+  table.stat th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+  table.stat td{font-variant-numeric:tabular-nums}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:5px}
+  .grid div{background:var(--pill);border-radius:7px;padding:6px 7px;font-size:12px;
+    display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+  .grid div em{font-style:normal;color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Schedario Tool</h1>
+  <div class="sub">Comprimi numeri lunghi in una sola immagine &middot; offline</div>
+
+  <div class="tabs">
+    <button id="tNum" class="on">Numero</button>
+    <button id="tPar">Parola</button>
+    <button id="tPeg">Schedario</button>
+    <button id="tLst">Lista</button>
+  </div>
+
+  <section id="vNum">
+    <div class="panel">
+      <input type="text" id="inNum" inputmode="numeric" placeholder="es. 74213" autocomplete="off">
+      <div class="modo">
+        <button id="mEx" class="on">Esatta</button>
+        <button id="mPx">Prefisso</button>
+      </div>
+      <p class="note" id="modoNota"></p>
+    </div>
+
+    <div class="panel" id="pOne" hidden>
+      <p class="lbl">Parola unica <span id="oneCnt"></span></p>
+      <ul class="words big" id="oneBox"></ul>
+      <p class="note">Copre tutte le cifre con una sola immagine. È il risultato migliore possibile.</p>
+    </div>
+
+    <div class="panel" id="pCan" hidden>
+      <p class="lbl">Codifica canonica <span id="canCnt"></span></p>
+      <div class="chain" id="canBox"></div>
+    </div>
+
+    <div class="panel" id="pBest" hidden>
+      <p class="lbl">Scomposizioni migliori <span id="bestCnt"></span></p>
+      <div id="bestBox"></div>
+      <p class="gain" id="gainMsg"></p>
+    </div>
+  </section>
+
+  <section id="vPar" hidden>
+    <div class="panel">
+      <input type="text" id="inPar" placeholder="es. spaventapasseri" autocomplete="off"
+             autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="panel">
+      <p class="lbl">Codice</p>
+      <div class="code" id="outCode">&mdash;</div>
+      <div class="steps" id="outSteps"></div>
+    </div>
+  </section>
+
+  <section id="vPeg" hidden>
+    <div class="panel">
+      <p class="lbl">Cifre singole</p>
+      <div class="grid" id="pegDig"></div>
+    </div>
+    <div class="panel">
+      <p class="lbl">Caselle 00-99</p>
+      <div class="grid" id="pegBox"></div>
+      <p class="note">Mappatura fissa. Il tool non propone alternative per questi 110 valori:
+        lo schedario è il sistema, non una preferenza.</p>
+    </div>
+  </section>
+
+  <section id="vLst" hidden>
+    <div class="panel">
+      <p class="lbl">Copertura</p>
+      <table class="stat" id="statBox"></table>
+      <p class="note">Alcuni pattern sono vuoti perché l'italiano non li produce, non perché manchino
+        parole: <b>44</b> (R-R) è impossibile, <b>55</b> <b>66</b> <b>29</b> <b>89</b> quasi.
+        Lì la modalità prefisso è l'unica via.</p>
+    </div>
+    <div class="panel">
+      <p class="lbl">Estendi la lista</p>
+      <p class="note" style="margin-top:0">Parole separate da spazi, virgole o a capo. Solo sostantivi
+        concreti: un dizionario grezzo riempie la lista di verbi e astratti, inutili come immagini.</p>
+      <textarea id="txtAdd" placeholder="portacenere&#10;scafandro&#10;fenicottero"></textarea>
+      <div class="row">
+        <button class="btn" id="btnAdd">Aggiungi</button>
+        <button class="btn" id="btnExp">Esporta .txt</button>
+        <button class="btn" id="btnReset">Ripristina</button>
+      </div>
+      <p class="note" id="lstInfo"></p>
+    </div>
+  </section>
+</div>
+
+<script>
+"use strict";
+
+/* ============ REGOLE ============ */
+
+const ECCEZIONI_GL = ["glicin","glicer","glice","glif","glipt","anglic","neglig","geroglif"];
+const VOC = "aeiou";
+
+const normalizza = s => s.toLowerCase().normalize("NFD")
+  .replace(/[\u0300-\u036f]/g,"").replace(/[^a-z]/g,"");
+
+function collassaDoppie(w){
+  let o=""; for(let i=0;i<w.length;i++) if(w[i]!==w[i+1]) o+=w[i];
+  return o;
+}
+
+function codifica(parola){
+  const raw = normalizza(parola);
+  if(!raw) return {codice:"", passi:[]};
+  const glEcc = ECCEZIONI_GL.some(p => raw.startsWith(p));
+  const w = collassaDoppie(raw);
+  const passi = [];
+  const put = (gr,n)=>passi.push({gr,n});
+  let i = 0;
+
+  while(i < w.length){
+    const c = w[i], n1 = w[i+1]||"", n2 = w[i+2]||"";
+    if(VOC.includes(c) || c==="h"){ i++; continue; }
+
+    if(c==="g" && n1==="l" && n2==="i" && !glEcc){ put("gli","5"); i+=3; continue; }
+    if(c==="g" && n1==="l"){ put("g","7"); put("l","5"); i+=2; continue; }
+    if(c==="g" && n1==="n"){ put("gn","2"); i+=2; continue; }
+    if(c==="s" && n1==="c"){
+      if(n2==="e"||n2==="i"){ put("sc","0"); i+=2; continue; }
+      if(n2==="h"){ put("s","0"); put("ch","7"); i+=3; continue; }
+      put("s","0"); put("c","7"); i+=2; continue;
+    }
+    if((c==="c"||c==="g") && n1==="h"){ put(c+"h","7"); i+=2; continue; }
+    if(c==="c" && n1==="q"){ put("cq","7"); i+=2; continue; }
+    if(c==="x"){ put("x","70"); i++; continue; }
+    if(c==="c"||c==="g"){ put(c, (n1==="e"||n1==="i") ? "6":"7"); i++; continue; }
+    if(c==="q"){ put("q","7"); i++; continue; }
+
+    const map={s:"0",z:"0",t:"1",d:"1",n:"2",m:"3",r:"4",l:"5",f:"8",v:"8",p:"9",b:"9",
+               k:"7",j:"6",w:"8",y:""};
+    if(map[c]!==undefined){ if(map[c]) put(c,map[c]); i++; continue; }
+    i++;
+  }
+  return { codice: passi.map(p=>p.n).join(""), passi };
+}
+
+/* ============ SCHEDARIO FISSO ============ */
+
+const CIFRE = ["SCI","T\u00c8","NO\u00c8","AMO","RE","AGLIO","CIAO","AGO","UFO","BUE"];
+
+const PEGS = ("SASSO ASTA ASINO SUMO ZORRO SOLE SAGGIO ZUCCA SOF\u00c0 ZUPPA "+
+"TASS\u00cc DADO TONNO DUOMO TORRE TELA DOCCIA TACCO TIV\u00d9 TOPO "+
+"NASO NIDO NONNO GNOMO NERO ANELLO NOCE UNGHIA NAVE NEBBIA "+
+"MAIS MOTO MINA MAMMA MARE MELA MICCIA MUCCA MUFFA MAPPA "+
+"ROSA RADIO RANA RAMO ORARIO RULLO RICCIO ARCO ROVO ARPA "+
+"LISA LETTO LUNA LAMA LIRA LILL\u00c0 LUCE LAGO LAVA LUPO "+
+"GESSO ACETO CIGNO GEMMA CERO CELLA CIUCCIO CICCA GIOVE CEPPO "+
+"CASA GATTO CANE GOMMA CUORE CULLA GOCCIA COCCO GUFO COPPA "+
+"VASO FATA VINO FUMO FARO VIOLA FACCIA FUOCO FAVA FIBBIA "+
+"PIZZA BOTTE PANE PIUMA BIRRA PALLA BACIO BOCCA PUFFO PEPE").split(/\s+/);
+
+const peg = s => s.length===1 ? CIFRE[+s] : PEGS[+s];
+
+/* ============ LISTA PAROLE ============ */
+
+const BASE = `
+abatino abbeveratoio abbigliamento abitacolo abitino aborto abrasivo accappatoio accendigas
+accendino accendisigari acciarino acclusa accordo acetato acetilene acquaragia acquarello
+acquasanta acquazzone acquedotto acquerello acquerugiola acrobata acrobazia adattatore
+adunanza adunata aereoplano aeroporto affettato affilatoio affluente affresco affusto agenda
+agenzia aggancio agnellino agopuntura agricoltore agrifoglio agriturismo agrume alabarda
+alabastro alamaro alambicco albatro alberello albergatore albergo albero albicocca
+albicocchina albicocco alborella album albume alcool alcova alesatore alettone alfabeto
+alfiere alforo aliante alicate alidada alimentatore alimento aliscafo allacciamento
+allacciatura allevamento allevatore alligatore allodola alluminio alluvione almanacco
+alpinista altalena altana altare altarino altoforno altoparlante altopiano altorilievo
+alveare alveolo alzata amarena amaretto ambone ambra ambulanza ambulatorio ametista
+ammennicolo ammiraglio ammortizzatore ampere amperometro amplificatore ampolla ampolliera
+anaconda anagrafe analisi analogico ananas ananasso anatra ancella ancora ancoraggio
+ancoretta andana andirivieni andito anelito anellino anemometro anemone anfibio anfiteatro
+anfora anfratto angaria angelo angina angolare angoliera angolo anguilla anguillara anguria
+anilina animaletto animella anitra annaffiatoio annibale annuncio anorak anoressia ansimo
+antenato antenna anticaglia anticamera anticorpo antidoto antifona antifurto antilope antina
+antipastiera antiquario antracite anulare apertura apicoltore apparato apparecchio
+appartamento appendiabiti appendice appendino applique approdo apribottiglie aquilone
+aquilotto arachide aragosta aranceto arancia aranciata aranciera arancino arancio aratro
+arbitro arbusto arcata archetto archibugio architetto architrave archivio arciere arcipelago
+arcobaleno arcolaio ardesia arenaria arenile arganello argano argenteria argentiere argento
+argilla argine aringa arlecchino armadietto armadillo armadio armaiolo armatura armonica
+armonium arnese arpeggio arpione arredamento arricciato arringa arrosto arrotino
+arrotolatore arsella arsenale articolo artigiano artiglieria artiglio ascensore
+asciugacapelli asciugamano asciugatoio asfalto asfodelo asparago aspersorio aspide
+aspirapolvere aspiratore assessore assicella asteroide astice astina astrolabio astronauta
+astronave astronomo astuccio atleta atomizzatore attaccapanni attizzatoio attrezzo attuatore
+autista autoarticolato autobotte autobus autocarro autocisterna autoclave autogru automobile
+autoparlante autorimessa autoscala autostrada avambraccio avannotto avocado avvallamento
+avvitatore avvocato avvolgibile avvoltoio azienda babbuino baccala baccano baccello
+bacchetta bacheca bacinella bacino badile baffetto bagagliaio bagaglio bagel bagnarola
+bagnasciuga bagnino baguette baionetta balalaika balaustra balconata balconcino balcone
+baldacchino baldoria balena baleno balera balestra balestriere ballatoio ballerina ballerino
+balocco balordo balsa balsamo baluardo bambagia bambola banano banca banchetto banchina
+banchisa bandana bandiera bandierina bandito bandoliera bandolo bandoneon banjo baobab
+baracca baraccone barattolo barba barbabietola barbagianni barbaglio barbecue barbetta
+barbiere barca barcaccia barcaiolo barcarola barchetta barchino bardana bardatura barella
+barelliere bargello bargiglio baricentro barile barilotto barista baritono barocco barometro
+barricata barriera baruffa barzelletta basalto basamento basco basetta basilica basilico
+basilisco bassorilievo bastimento bastione bastone batacchio batiscafo batisfera battaglia
+battaglio battello battente batteria batticarne battipalo battipanni battiscopa battistero
+bauletto bauxite bavaglino bavaglio bavero beccaccia beccheria becchino beccuccio begonia
+belletto belva belvedere benda bendaggio bende bengala benzina beretta bergamotta bergamotto
+berlina bermuda bernoccolo berretta berretto bersaglio bertuccia bestiame bestiario
+betoniera bettola bettolina betulla bevanda biancheria bianchetto bianco biberon biblioteca
+bicarbonato bicchiere bicchierino bicicletta bicocca bidello bidente bidone bietola
+bigiotteria bigliardo biglietteria biglietto bigodino bigoncia bilancella bilancia
+bilanciere bilancino biliardino biliardo bilico bimbo binario bindolo binocolo biondino
+birillo biroccio birreria bisaccia bisarca bisboccia biscotteria biscottino biscotto
+bisettrice bisonte bistecca bistecchiera bisturi bitorzolo bitume bivacco bizzarria bizzeffe
+blatta blazer blocchetto blocco bobina bobinatrice boccale boccaporto boccascena boccetta
+bocchino bocciolo boccola boccolo boccuccia boiardo boiler bolide bolina bollicina bollino
+bollitore bomba bombarda bombardiere bombardino bombetta bombola bomboletta bombolina
+bombolone bomboniera bompresso bonaccia bongo boomerang borchia bordatrice bordatura
+bordello bordo bordone borgata borgo borotalco borraccia borraccina borsa borsalino
+borsellino borsello borsetta borsone boscaglia boscaiolo boschetto bosco bossolo botola
+bottarga bottega bottegaio bottiglia bottiglieria bottiglietta bottiglione bottino bottone
+bovaro bovindo bozzello bozzetto bozzolo bracchetto bracciale braccialetto bracciante
+braccio bracciolo brace braciere braciola bradipo branchia branda brandello brandina brando
+branzino brefotrofio bresaola bretella breviario brezza bricchetto bricco briciola brigante
+brigantino brigata briglia brillante brillantina brina brindello brindisi brioche brivido
+brizzolato brocca broccato broccolo brodaglia brodino brodo bronchi bronchite broncio
+bronzina bronzo bruciapelo bruciatore bruco brughiera brugo brunitura bruschetta bruscolino
+bucaneve bucato budino bufalo bufera buffetto bugiardo bugigattolo bulbo bulinatura bulino
+bulldog bulldozer bulletta bullone bunker burattino buratto burrasca burrata burriera
+burrone bussola bussolotto busta busto butano buttafuori cabina cabinato cabinovia cablaggio
+cabotaggio caccavella cacciaspine cacciatore cacciavite cachemire caciocavallo cactus
+cadavere cadenza caduceo caduta caffelatte caffettiera caftano calabrone calamaio calamaro
+calamita calamitina calanco calappio calcagno calcare calcestruzzo calcinaccio calcio
+calcolatore calcolatrice caldaia caldarrosta caldera calderaio calderone caldo calendario
+calendula calesse caletta calibratore calibro calice calma calotta calza calzamaglia
+calzascarpe calzatura calzino calzolaio calzoleria calzone camaleonte cambio cambusa camelia
+camera camerata cameriere camerino camiceria camicetta camicia caminetto caminiera camino
+camion camioncino cammello camoscio campana campanaccio campanaro campanella campanello
+campanile campeggio camper campionario campo canale canaletta canalina canalone canapa
+canapo canarino cancellata cancelliera cancellino cancello candela candelabro candeliere
+candelotto canestrino canestro canfora cangiante canguro canicola canile cannella cannello
+cannellone cannocchiale cannolicchio cannolo cannone cannoniera cannuccia cannula canone
+canonico canottaggio canottiera canotto canovaccio canterale cantiere cantina cantinetta
+cantiniere cantoniera cantuccio canyon canzone capanna capanno capannone capasanta capello
+capezzale capezzolo capitano capitello capitolato capitolo capitone capomastro caponata
+caposaldo caposquadra capote cappella cappelletto cappello cappero cappottina cappotto
+cappuccino cappuccio capra capriata capriolo capsula carabattola carabina carabiniere
+caraffa caraffina caramella carbonaia carbonara carboncino carbone carbonella carcassa
+carcere carciofo cardellino cardigan cardinale cardo carena carenatura carezza cariatide
+carica caricatore carillon carminio carne carnevale carota carotaggio carotina carpa
+carpentiere carponi carrellata carrellino carrello carrettiere carriola carroattrezzi
+carrozza carrozzeria carrozzina carrucola cartamodello cartella cartellina cartello
+cartellone cartiera cartilagine cartoleria cartolina cartomante cartoncino cartone cartuccia
+casacca casatiella cascata cascina cascinale casco casella casello caserma casetta casolare
+cassaforte cassapanca cassata cassero casseruola cassetta cassettiera cassettina cassetto
+cassettone cassone castagna castagnaccio castagneto castagno castello castoro catafalco
+catalogo catamarano catapecchia catapulta catasta catena catenaccio catenella catino catrame
+cattedra cattedrale cattura cavaliere cavalletta cavalletto cavallo cavalluccio cavatappi
+cavedano caverna cavetto cavezza cavicchio caviglia cavillo cavolfiore cavolo cazzuola
+cedimento cedrata cedro cefalo celata celesta cellario cellula cellulare cembalo cementeria
+cementista cemento cenacolo cenere cenerentola cenerino centauro centesimo centralina
+centralino centrifuga centurione ceralacca ceramica ceramista cerbiatto cerbottana
+cercapersone cercatore cerchietto cerchio cerchione cerimonia cerino cernia cerniera cerotto
+certosa certosino cerume cerusico cervo cesellatore cesello cesoiata cespo cespuglio cesta
+cestaio cestello cestino cesura cetra cetriolino cetriolo chiacchiera chiavetta chiavistello
+chierico chimera chincaglia chiocciola chiodino chiosco chiostro chirurgo chitarra
+chitarrina chitarrista ciabatta ciabattina ciabattino cialda ciambella ciambellone
+cianfrinatura cianfrusaglia ciarpame cicala cicalino cicciolo ciccione cicindela ciclamino
+ciclista ciclo ciclomotore ciclone ciclope cicogna cicoria cigolio ciliegia ciliegina
+ciliegio cilindrata cilindro cimasa cimbalo cimelio cimice cimiero ciminiera cimitero cimosa
+cinciallegra cinema cinepresa cinghia cinghiale cinghietta cingolato cinquina cintola
+cintura cinturino cinturone cioccolata cioccolatino cioccolato ciondolino ciondolo ciotola
+ciotolina cipiglio cipolla cipollina cipresso cipria ciprigno circo circolo cispa cisterna
+citofono citrato cittadella ciuffetto ciuffolotto ciurma civetta civiltà clacson clarinetto
+clarino classificatore clava clavicembalo clessidra clima climatizzatore clinica clown
+cobalto coccarda cocchiere cocchiume coccinella cocciniglia coccodrillo coccola cocomero
+cocuzzolo codardo codazzo codice codolo cofanetto cofano cognac colapasta colata colf
+colibri colino collana collanina collare collarino collaudo colletta colletto collettore
+collina colmo colomba colombaia colombo colonna colonnato colonnina colorante colorificio
+colpo coltellinaio coltellino coltre comare combinazione cometa comico comignolo commessa
+commesso comodino comparto compassino compasso compensato completo compressa compressore
+computer conca conchiglia concime condensatore condominio condor condotta condotto
+confetteria confetto confezione confine congegno congelatore coniglio connettore conocchia
+conserva console consolle contachilometri contadino contafili contagiri contagocce contatore
+contattore conteggio contenitore contorno contrabbasso contrada controllore convento
+convitto convogliatore convolvolo coperchietto coperchio coperta copertina copertone
+copiglia coppetta coppola copricapo coprifuoco copriletto corallo corazza corba corbezzolo
+corda cordame cordicella cordone coriaceo coriandolo cormorano cornacchia cornamusa cornetta
+cornetto cornice cornicetta cornicione corniola corno corona corpetto corpo corredino
+corredo corrente corriera corriere corrimano corsa corsia corso cortile cortina corvo
+costata costola costoletta costolina costume cotechino cotenna cotogna cotoletta cotone
+covone cowboy cratere cravatta cravattino credenza credenzone crema crepa crepaccio
+crescentina crescione cresta crestina cric cricchetto cricco criceto crinale criniera
+crinolina cripta crisalide crisantemo cristallino cristallo crivello crocchetta crocchia
+croce crocera crociera crocifisso crogiolo cronaca cronista cronografo cronometro crosta
+crostata crostino crostone cruna cubetto cuccagna cuccetta cucchiaiata cucchiaino
+cucchiaione cucciolata cucciolo cucina cuculo cuffietta cuffiotto cugino culatello culatta
+culmine cunetta cunicolo cupcake cupola cupolino cupolone curva curvatura cuscinetto cuscino
+custode custodia cuticola damasco damigella damigiana dammuso danza dardo dattero
+dattilografo davanzale decalcomania decantatore decina decoro dedalo defibrillatore delfino
+deltaplano demiurgo denaro dente dentice dentista deposito deragliatore derrata deserto
+destriero detersivo detrito deumidificatore diadema diaframma diamante diapason diapositiva
+dicembre dietro difesa digitale diligenza dimora dinamite dinamo dinamometro dinosauro
+diorama dipinto diploma dirigibile dirimpettaio dirupo discarica dischetto disco disegno
+dispensa distesa distillatore distilleria distintivo distributore ditale divanetto divano
+divaricatore divisa divisorio dobermann doccetta doccione dogana dogma dolcetto dolcezza
+dolina domatore domenica domino domotica donzella doppietta dormitorio dorso dosaggio
+dosatore dottore draga drago dragone dramma drappeggio drappello drappo drenaggio driade
+dritta drogheria dromedario drone duplicato ebanista eclissi edelweiss edicola edificio
+elastico elefante elettricista elettrodo elettrovalvola elevatore elicottero elmetto ematoma
+emblema embrione emporio endoscopio energia enoteca entrata epicentro equilibrista equinozio
+equipaggio erbaccia erbario erbetta eremita ergastolo ermellino erpice eruzione esagono
+escavatore escavatrice esedra esercito esploratore esposimetro essenza essiccatoio
+essiccatore estintore estrattore estuario etichetta eucalipto evaporatore evidenziatore
+fabbrica fabbricato fabbro facchino faggeta fagiano fagiolino fagiolo fagottino fagotto
+falansterio falce falcetto falciatrice falco falda faldone falegname falegnameria falena
+falesia fanale fanaleria fanaletto fangaia fanghiglia fango fantasma fantino faretra
+farfalla farfallina farfallino farina farinacei farinata farmacia farmacista farmaco
+fascetta fasciatura fascicolo fascina fattoria fattorino fatturato favilla fazzolettino
+fazzoletto febbre fegato felce felpa feltro femore fenditura fenice fenicottero ferita
+fermacapelli fermacarte fermaglio fermaporta ferramenta ferrata ferretto ferrovia ferroviere
+fertilizzante festa festone fettina fettuccina fiaccola fiaccolata fialetta fiammifero
+fiancata fianco fiasca fiaschetto fiasco fibbietta fibra fibrilla fiducia fienagione fienile
+fifone figura figurina filaccia filanda filare filastrocca filatoio filetto filiera
+filigrana filobus filodiffusione filtrino filtro finestra finestrino finimenti finocchio
+fiocina fionda fiordaliso fiordo fiorellino fioreria fioriera fiorino firma fisarmonica
+fischietto fisico fissatore fiumana fiumiciattolo flacone flangia flauto flebo flessibile
+flicorno floppy fluorite focaccia focaccina focolare fodera fodero fogliame foglietto folata
+folletto fondello fondente fonderia fondo fonduta fontana fontanella foraggio forbice
+forbicetta forbici forbicina forca forcella forchetta forcina forcipe forcone foresta
+foresteria forgia forma formaggino formaggio formella formica formicaio formichiere formina
+fornace fornacella fornaia fornaio fornelletto fornello fornetto forno fortezza fortilizio
+fortino forza forziere foschia fosforo fossato fossile fotocamera fotocopiatrice fotografo
+fotogramma foulard fragola fragolina frana franchezza franchino francobollo frangetta
+frangiflutti frangivento frantoio frappe frasca frascheria frascheto frassino frastuono
+frazione freccetta freccia fregio frenello freno fresa fresatrice fresia friarielli
+frigorifero fringuello frisbee frittata frittatina frittella frittura frizione fronda
+frontale frontone frullato frullatore frullino fruscio frusta frutteto fruttiera fucilata
+fucile fucina fulmine fumaiolo fumaria fumetto funambolo funerale fungaia fungo funicolare
+funivia fuochista fuoribordo furetto furgoncino furgone fusaggine fuscello fusibile fustella
+fustino gabbiano gabbietta gabbiola gabellotto gabinetto gagliardetto galassia galaverna
+galeone galera galleggiante galleria gallina gallinaccio gallinella galoppo galoscia gamba
+gambero gambo gamella ganascia gancetto gancio garage gardenia gargolla garitta garofano
+garza garzetta gasolio gasometro gassosa gattabuia gattaccio gattino gattonare gattopardo
+gavetta gavettone gavone gazebo gazzella gelataio gelateria gelatiera gelatiere gelatina
+gelato gelso gelsomino gemellaggio gemellino gemello gendarme generale generatore gengiva
+genziana geometra geranio gerarchia gerla germano germinatoio germoglio gessatura gessetto
+gesuita gettone geyser ghepardo ghiaccioleria ghiacciolo ghianda ghiandaia ghiandola
+ghigliottina ghirlanda giacchetta giacchetto giaccone giaciglio giacinto giaculatoria
+giaggiolo giaguaro giappone giardinetto giardiniera giardiniere giardino giavellotto gigante
+gigantesco gigione gilet gineceo ginepraio ginepro ginestra ginnasio ginocchio giocattolo
+giocoliere giornalaio giostra giostraio giovane giovedi giovinetto giovinezza giradischi
+giraffa girandola girarrosto girasole giravite giravolta girella girello girino gitano
+giubbetto giubbotto giudice giuggiola giuggiolo giunca giuncheto giunco giuntura gladiatore
+gladio gladiolo glicine globo gnocchetto gnomone goccioline golem golfo gomena gomito
+gomitolo gommone gondola gondoletta gondoliere gonfalone gonfiatore gong goniometro
+gonnellina gorgheggio gorgiera gorgo gorgogliatore gorgone gorgonzola gorilla governo
+gozzoviglia gradinata gradino graffetta graffiatura graffito grafico grafite gramigna grana
+granaio granata granatiere grancassa granchio grandinata grandine granello granita granito
+grano granulo grata graticcio graticola grattacielo grattugia gravina graziella grembiule
+grembiulino grembo gremito greto grezzo grido grifone grilletto grillo grimaldello
+grippaggio grissino grondaia grotta groviglio gruccetta gruccia gruccione grugnito grumo
+gruppo gualdrappa guancia guanciale guantiera guanto guantone guardaboschi guardaroba
+guardiano guardiola guarniera guarnigione guarnitura guarnizione guazzabuglio gugliata
+hangar hardware ibisco iceberg idrante idraulico idrofilo idrometro idrovolante idrovora
+illuminazione imballaggio imbarcadero imbarcazione imbarco imbastitura imbianchino
+imboccatura imbottigliatrice imbottita imbottitura imbracatura imbragatura imbuto
+immondezzaio impacco impalcatura impastatrice impermeabile impianto impiego impronta
+inalatore incantesimo incastro incensiere incenso incerata inchiostro incidente incisione
+incisore incubatrice incudine indaco indicatore indivia infermeria infermiera infermiere
+inferriata infilzatura infisso infradito ingaggio inganno ingegnere inginocchiatoio ingombro
+ingranaggio innaffiatoio innesto insaccato insacco insalata insalatiera insegna insegnante
+insenatura inserto intelaiatura interfono interruttore intonaco intreccio invaso involtino
+involucro inzuppatura ippodromo ippopotamo irrigatore isolante isolatore istmo istrice
+joystick kart kimono krapfen labbro laboratorio laccetto lacerto lacrima ladro laghetto
+laguna lagunare lambda lambretta lametta lamiera lamina laminato laminatoio lampada
+lampadario lampadina lampara lampeggiante lampeggiatore lampione lampo lampone lancetta
+lancia lanterna lapidario lapide lapillo lapislazzuli lardello lardo larghezza larice
+laringe larva lasagna laser lastra lastricato lastrone latrina latticino lattina lattoniere
+lattuga lavabo lavaggio lavagna lavagnetta lavamani lavanda lavandaia lavanderia lavandino
+lavastoviglie lavatoio lavatrice lavello lavorazione lazzaretto leccarda leccornia legaccio
+legatoria leggenda leggerezza legionario legione legname legume lembo lente lenticchia
+lentiggine lenza lenzuolino lenzuolo leopardo lepre lercio lesina letame lettiga lettino
+lettore levatoio levigatrice libeccio libellula liberatoria libraio libreria librettista
+libretto libro licantropo licenza licenziamento lichene lievitino lievito lignaggio lignite
+limatrice limatura limitatore limonata limoncello limone lince linfa lingotto lingua
+linguaggio linoleum liquirizia liquore lisca lisciva lista listello litografia litorale
+litro livella locale locanda locandiere locandina locomotiva locomotore loculo locusta
+lombata lombrico lontra lorica losanga lucchettino lucchetto luccichio lucciola lucerna
+lucernario lucertola lucidatrice lucido lucignolo lumaca luminaria lumino lunetta lungarno
+lunotto lupacchiotto lupanare lupino luppolo lussuria lustrascarpe lustrino lustro macaco
+macchina macchinario macchinetta macchinina macchinista macellaio macelleria macereto
+macigno macina macinacaffe macinapepe macinatura macinino madonnina madreperla maestranza
+mafioso magazziniere magazzino maggese maggiociondolo maggiolino maggiolone maggiorana
+maggiordomo maggiore maglietta maglione magma magnaccia magnete magnolia mainframe maiolica
+maionese malachite malloppo malta malva mammifero mammola mammone mammut manciata
+mandarancio mandarino mandola mandolino mandorla mandorlato mandorlo mandrillo mandrino
+maneggio manetta manette manganello mangiadischi mangiatoia mango mangrovia manica
+manicaretto manichino manico manicotto manifattura maniglia maniglione maniscalco mannaro
+manometro manopola manovella mansarda mantella mantellina mantello mantice mantide mantovana
+manubrio manzo mappamondo maracas marca marcatore marchingegno marchio mareggiata maremoto
+margherita margheritina margine marimba marinaio marionetta marmellata marmitta marmo
+marmotta maroso marsina marsupio martelletto martellina martello martinetto martora
+marzapane mascarpone maschera mascherina massaggio mastello matassa materassino materasso
+matita matracci mattarello mattatoio matterello mattone mattonella maturo mausoleo mazzuolo
+meccanico meccanismo medaglia medaglione medico medusa mefisto mefite megafono melagrana
+melanzana melassa melma melodia melograno melone membrana memoria menabò mendicante mensa
+mensola menta mento mercante mercantile mercato mercerizzato mercurio merenda meridiana
+meringa merlatura merletto merlo merluzzo mescita mescolanza messaggero mestierante mestolo
+metallofono meteora meteorite metro metronomo mezzaluna miccetta microfono microonde
+microscopio microspia midollo mietitore mietitrebbia mietitrice mietitura mignatta mignolo
+milanesa millepiedi mimetismo mimosa minatore minestra minestrina minestrone miniatura
+miniera minotauro mirino mirtillo mirto miscela missile mistura misura mitilo mitra
+mitraglia mobilio mocassino moccolo modanatura modem moderatore modiglione molatura molino
+molletta moltiplicatore monachina monaco monastero moneta monetina mongolfiera monile
+monitor monocolo monopattino monopoli monovolume monsone montacarichi montaggio montagna
+montante monte montone moquette moraletto morbido morbo morena moretta morfina morsa
+morsetto morso mortadella mortaio mortaretto mosaico mosca moscerino moschea moschettiere
+moschetto moschettone mostarda mosto mostro motocarro motocicletta motore motoretta motorino
+motoscafo mototrattore movimento moviola mozzarella mozzicone muffola muflone mughetto
+mulattiera muletto mulinello mulino municipio munizione muraglia murale muratore muratura
+murena muretto muschio musco muscolo museruola musetto musica musicante musicista musone
+mutanda mutandina nacchera nanetto nanometro narciso narice nasello nasone naspo nastratrice
+nastrino nastro natante natica naufrago navata navetta navicella nebulizzatore nebulosa
+negoziante negozio nembo nemesi nemico nerbo nerume nervatura nervo nespola nespolo nettare
+neurone nevischio nichel nichelatura nichelino ninfa ninfea nipote nipplo nocchiere nocciola
+nocciolina nocciolo nodino noleggio nomade nomenclatura nomignolo nonnina norcino nordista
+norma nostromo notebook nottolino nubifragio nucleo numero nuraghe nutella nutria nuvola
+nuvoletta obbligo obelisco obiettivo obliteratrice obliterazione ocarina occhialini
+odontoiatra officina oleandro oleodotto ombelico ombra ombrellaio ombrellino ombrello
+ombrellone ombrina omelette ondulatore onorario onorificenza ontano opificio opuscolo orango
+orbita orchidea orciolo ordigno orditoio orecchino orefice orfano organetto organo origano
+origine orizzonte orlatura ormeggio ornamento ornitorinco orologeria orologiaio orologio
+orsacchiotto ortaggio ortensia ortica orticello ortolano ospedale ospizio osservatorio
+ossicino ossifraga ostacolo ostaggio ostello osteria ostetrica ostrica otoscopio ottagono
+ottavino ottomana otturatore ovattina pacioccone padella padellino padiglione paesaggio
+pagella pagina pagliaccetto pagliaccio pagnotta pagoda paillette palafitta palazzina palazzo
+palco palestra paletta paletto palificazione palizzata pallina palloncino pallone pallottola
+pallottoliere palma palmizio palmo palombaro palombo palude panca pancetta panchetta
+panchetto panchina pancia panciotto panda pandoro panetteria panettiere panettone pangolino
+panico panierino panificio panino pannello pannocchia pantaloncino pantalone pantano pantera
+pantofola pantografo panzanella panzerotto papavero papero papillon papiro pappagallo
+pappardella paprika parabordo parabrezza paracadute paracadutista paracarro parafango
+paraffina parafulmine paralume paranco parannanza paranza parapetto parasole parastinchi
+paratia paravento parcheggio parco parcometro parete parmigiana parmigiano parquet parrucca
+parrucchiere parrucchino passaggio passamaneria passamontagna passata passerella passero
+passiflora pasta pastello pasticcere pasticceria pasticcino pasticcio pastiera pasto
+pastorale pastore patata patatina patina pattino pattumiera pavimentazione pavimento pavone
+pazienza pecora pecorino pedale pedaliera pedalina pedana pegaso pelapatate pellame
+pellicano pelliccia pellicola peluche pendaglio pendola pendolo penisola pennacchio
+pennarello pennellessa pennello pennetta pennone pensile pensilina pentola pentolaccia
+pentolino pentolone peperonata peperoncino peperone perforatrice pergamena pergola pergolato
+periscopio perizoma perla pernice perno persiana pesatrice pesca pescatore peschereccio
+pescheria pesco pestello pesto petalo petroliera pettinatrice pettine pettirosso pettorale
+petunia piadina piallatrice pianale pianerottolo pianeta pianoforte pianoro pianta piantana
+pianura piastra piastrella piastrina piattaforma piattino piazzale piccante piccione piccone
+piccozza picozza pidocchio piedistallo pietra piffero pigiama pigiatrice pigmento pignatta
+pilastrino pilastro pillola pilone pilota pilotaggio pilotina pineta pinguino pinnacolo
+pinolo pinsa pinza pinzatrice pinzetta piombo piovra pipetta pipistrello piramide piranha
+pirata piroetta pirofila piroscafo piscina piselli pisello pista pistacchio pistola
+pistoncino pistone pitale pittore pittura piumino piviere pizzaiolo pizzeria pizzetta
+pizzicagnolo pizzico pizzoccheri plancia planetario plasma platano platino plettro
+pneumatico poggiapiedi poggiolo polacchino polena polenta pollice polmone polpetta
+polpettone polpo polsino polso poltrona poltroncina polvere polverino pomata pomello pomice
+pomodoro pompa pompelmo pompiere poncho ponte ponteggio pontile pontone popcorn popolo
+porcellino porchetta porcile porco porcospino porfido porta portacandele portacenere
+portachiavi portaerei portafiori portafogli portafoglio portalampada portale portalettere
+portamine portamonete portantina portapenne portariviste portasapone portaspazzolino
+portatile portauovo portello porticato portico portiere portinaia portineria portone
+posacenere posata posta postiglione postino potatoio pozzanghera praline pranzo prateria
+prato pratolina precipizio predella presa presepe presina pressa pressatrice pressostato
+prestigiatore prigione primula principessa prisma processionaria procione professore
+profumeria proiettile proiettore prologo promontorio prosciutto prova provetta provola
+provolone prugna prugno pruno pugile pugnale pulce pulcino puledro pulegge puleggia pulpito
+pulsante pulsar pultrusione pungiglione pungitopo punta puntale puntarelle punteggio
+puntello punteruolo puntina punto pupazzetto pupazzo pupilla putipu puzzle puzzola quaderno
+quadrante quadretto quadriciclo quadrifoglio quadro quarzo quasar quercia quinta quintale
+rabarbaro racchetta raccoglitore raccordo radar radiatore radice radiografia radiolina
+radura raffineria ragazzo raggiera ragione ragioniere ragnatela ramaiolo rametto ramino
+rampicante rampichino rampone randa randello ranocchio raspa raspatura rastrelliera
+rastrello ravanello raviolo reattore rebus recinto refettorio refrattario regina regista
+registratore regoletta reliquia remiera rendiconto replica respiratore reticella retina
+rettangolo ribes ricambio ricamo ricciola ricciolo ricetta ricettario riciclaggio riciclo
+ricotta ridotta riduttore rifinitura rifugio righello rilegatore rilegatoria rilegatura
+rilevatore rilievo rimessa rimessaggio rimorchiatore rimorchio rincalzo rinforzo ringhiera
+rinoceronte riparo riposo ripostiglio riquadro risacca riserva riservetta risma risotto
+ristorante ritaglio ritmo ritratto rivestimento rivetto robiola robot robotino rocchetto
+roccione rododendro rombo roncola rondella rondine rondone rosario roseto rosetta rosmarino
+rosone rospo rosticceria rostro rotativa rotella rotolo rotonda rotore roulotte router
+rovere rubinetteria rubinetto rubino rubrica rucola ruggine rugiada rullante rullino rullone
+ruminante rumore ruscello ruspa rustico sabbione sabotaggio saccheggio sacchettino sacchetto
+sacrestano saggezza saggina sagoma salamandra salame salamoia salatino saldatore saldatrice
+salgemma salice saliera salina salino saliscendi salma salmo salmone salopette salottino
+salotto salpancore salsa salsiccia salterio saltimbocca salto salumeria salvadanaio
+salvagente salvataggio salvia salvietta sambuco sandalo sangue sanguinaccio sapone
+saracinesca sarchio sarcofago sarda sarde sardina sarta sartia sartiame sarto sartoria
+sassata sassofono sassolino satellite scacchiera scacciapensieri scafandro scaffalatura
+scaffale scafo scaglia scala scaldabagno scaldavivande scaldino scalinata scalino scalogno
+scaloppina scalpellino scalpello scambiatore scamiciato scamorza scampo scanalatura
+scandaglio scanner scapolare scarabeo scarafaggio scarola scarpa scarpetta scarpiera
+scarponcino scarpone scatola scatolino scatolone scavatrice sceneggiata sceneggiatura
+scettro scheda schedario scheggia scheletro schermaglia schermo scherzo schiaccianoci
+schiacciapatate schiacciata schiavo schiena schienale schiuma schiumarola sciabica sciabola
+sciabordio sciacallo sciacquone scialuppa sciarpa sciarpetta sciarpina scienziato scimitarra
+scimpanze scintilla sciroppo scivolo scivolone scodella scodellino scogliera scoglio
+scoiattolo scolapasta scolatoio scolopendra scooter scopa scopettone scopino scorciatoia
+scorpione scorza scotta scrigno scrivania scrofa scuderia scudiero scudiscio scudo scultore
+scultura scure sdraio secchiello sedano sedimento seggiola seggiolina seggiolino seggiolone
+seggiovia segheria seghetto segnale segnalibro selce selciato selva semaforo semenzaio
+semifreddo semina seminatrice semola semolino senape sensore sentiero sentina sentinella
+serbatoio serigrafia serpe serpente serpentina serramento serranda serratura servo
+servomotore servomuto sesamo sestante setaccio setola settimino sfera sfigmomanometro
+sfilatino sfinge sfoglia sfogliatella sfollagente sformato sfumatura sgabello sgabuzzino
+sgombro sgorbia sguardo sidecar sifone sigaro sigillo silos siluro sindaco sipario sirena
+siringa sisma sitar skateboard slitta slittino smacco smalto smeraldo smerigliatrice smerlo
+smoking smorfia smottamento snodo snowboard societa soffiante soffietto soffitta soffitto
+sofisticazione sogliola solco soldatino soldato soldo soleggiato solfato solfeggio solfo
+sombrero sommacco sommelier sommergibile sommozzatore sonaglio sonda sondaggio sonnellino
+soppalco soprabito sopralzo sopressata sorbetteria sorbetto sorbo sorgente sorgiva sorteggio
+sottana sottobicchiere sottomarino sottopentola sottopiatto spaccalegna spada spadone
+spaghetto spago spalla spalliera spallina spargisale spartito sparviero spatola spatolina
+spaventapasseri spazzacamino spazzatura spazzino spazzola spazzolino specchiera specchietto
+specchio spegnitoio spelonca sperlano spessore spezzatino spiaggia spianatoia spiedino
+spiedo spifferi spiga spigola spilla spillatrice spillo spillone spina spinacio spinetta
+spionaggio spioncino spirale spoglia spola spolverino sponda sportello spranga spremiagrumi
+spremuta spugna spuma spuntone squadra squadretta squalo staccionata stadio staffa staffile
+stagnino stagno stalagmite stalattite stalla stalliere stambecco stampa stampante stampatore
+stampella stampino stampo stanga stantuffo stanza statore statua statuetta statuina stazione
+stecca steccato stecchino stella stelo stemma stendardo stendibiancheria stendino steppa
+sterco sterpaglia sterrato stetoscopio stiletto stilo stima stipite stiva stivale stivaletto
+stoffa stola stomaco storico storione storno stoviglia stozzatrice stracchino stracciatella
+strada strato strega stregone strettoia striscia strudel struzzo stufa stufetta
+sturalavandini sughero sultano supernova supplì susina sussurro svago tabaccheria
+tabacchiera tabacco tabella tabellone tabernacolo tablet tacchino taccuino tafano
+tagliacarte tagliaerba tagliapasta tagliatella tagliere tailleur talco taleggio talismano
+tallone talpa tamburello tamburino tamburo tamerice tampone tandem tango tanica tapiro
+tapparella tappetino tappeto tappezzeria tarallo tarantola tarassaco tarchiato targa
+targhetta tarlo tarma tartaruga tartina tartufo tasca tassello tassista tastiera tastierino
+tatuaggio taverna tavernetta tavola tavolato tavoletta tavolino tavolo tavolozza tazzina
+teatro tegame tegamino tegola telaietto telecamera telecomando telefonino telefono
+teleruttore telescopio televisore tellina telone tempera temperamatite tempesta tempio tempo
+temporale tenaglia tenda tendaggio tendine tenditore tergicristallo termine termite
+termocoppia termometro termos termosifone termostato terracotta terrazza terrazzo terremoto
+terrina tessera tessitore tessitura tessuto testa testiera tettuccio tigella tigre
+timbratrice timbro timone timoniere timpano tinozza tintoria tipografo tiramisu tirante
+titano tolda tomba tombino tomografo tonaca tondo topazio topinambur torchio torcia tordo
+tornado tornello tornio tornitore torrente torretta torrone torso torta tortellino tortiera
+tortiglione tortino tortora tosaerba tostapane tostiera totano totem tovaglia tovaglietta
+tovagliolino tovagliolo trabiccolo trabocchetto tracciatore traffico trafila traghetto
+traliccio tram trama tramezzino tramezzo tramoggia tramonto trampolino trampolo tranvia
+trapanatrice trapano trapezio trapezista trapiantatoio trapunta trasduttore trasformatore
+trattore trattoria trave traversa traversina travertino travetto trebbia trebbiatrice
+treccia trenino treno trepiede treppiede trespolo triangolo tribuna tribunetta tricheco
+triciclo tridente trifoglio triglia trincea trincetto trinciatrice trippa tritacarne
+tritatutto trivella trofeo trogolo troll trolley tromba trombetta trombettiere trombone
+tronchese tronco troncone trono trota trottola trottolina truciolo trumeau tsunami tubatura
+tubazione tubero tubetto tubicino tucano tuffatore tugurio tulipano tumulo tundra tunica
+tunnel tuorlo turacciolo turbante turbina turchese tutore ukulele ululato ululone
+umidificatore uncinetto uncino ungitoio unicorno universo uragano usbergo usignolo utensile
+vagoncino vagone valanga valico valigetta valigia vallata valva valvola vampiro vanga
+vaniglia vantaggio vapore vaporetto vaporiera vaporizzatore vasca vaschetta vasellame
+vasetto vasistas vedetta velario veleno veletta veliero vellutata venere ventaglio
+ventilatore vento ventola ventosa veranda verdone verme vernice verricello verso verza vespa
+vessillo vetraio vetrata vetreria vetrina vetrinetta vetrino vetro vettovaglia vibrafono
+vibrovaglio vichingo vicolo videocamera videocassetta videogioco vigile vignaiolo vigneto
+villaggio villetta vimine vimini vinaccia vinello violetta violino violoncello vipera
+virgola vischio visiera vitellino vitello viteria vittima vivaista vivanda viveri vocione
+volpe volta volume vomere vongola voragine vortice vulcanetto vulcano wafer walkman wallaby
+webcam wombat wurstel xilofono xilografia yogurt zabaione zafferano zaffiro zampa zampettio
+zampillo zampogna zampone zanzara zanzariera zappatore zappetta zattera zavorra zebra
+zecchino zenzero zeppola zerbino zibellino zibetto zimarra zinco zingaro zoccolaio zoccolino
+zoccolo zodiaco zolfo zolletta zombie zuccheriera zucchero zucchina zucchino zufolo zuppiera
+`.trim().split(/\s+/);
+
+const LS_KEY = "schedario_parole_utente";
+let lsOk = true;
+function caricaUtente(){
+  try{ const v = localStorage.getItem(LS_KEY); return v ? JSON.parse(v) : []; }
+  catch(e){ lsOk = false; return []; }
+}
+function salvaUtente(a){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(a)); }
+  catch(e){ lsOk = false; }
+}
+
+let UTENTE = caricaUtente();
+let PAROLE = BASE.concat(UTENTE);
+let IDX = {};    // codice esatto -> parole
+let PIDX = {};   // prefisso (3..6 cifre) -> parole
+
+function reindicizza(){
+  IDX = {}; PIDX = {};
+  const visti = new Set();
+  for(const p of PAROLE){
+    const k = normalizza(p);
+    if(!k || visti.has(k)) continue;
+    visti.add(k);
+    const c = codifica(p).codice;
+    if(c.length < 3) continue;
+    (IDX[c] ||= []).push(p);
+    for(let L=3; L<=Math.min(6,c.length); L++) (PIDX[c.slice(0,L)] ||= []).push(p);
+  }
+  const ord = (a,b)=>a.length-b.length||a.localeCompare(b,"it");
+  for(const c in IDX) IDX[c].sort(ord);
+  for(const c in PIDX) PIDX[c].sort(ord);
+}
+reindicizza();
+
+/* ============ SCOMPOSIZIONE ============ */
+
+let MODO = "esatta";
+const dizio = () => MODO === "esatta" ? IDX : PIDX;
+const chunkValido = s => s.length <= 2 ? true : !!dizio()[s];
+
+function canonica(n){
+  const out=[]; let i=0;
+  while(i < n.length){
+    const len = (n.length - i >= 2) ? 2 : 1;
+    out.push(n.substr(i,len)); i += len;
+  }
+  return out;
+}
+
+function migliori(n, maxSol=6){
+  const L = n.length, MAX = 6;
+  const best = new Array(L+1).fill(Infinity);
+  best[L] = 0;
+  for(let i=L-1;i>=0;i--)
+    for(let len=1; len<=Math.min(MAX, L-i); len++){
+      if(!chunkValido(n.substr(i,len))) continue;
+      if(best[i+len] + 1 < best[i]) best[i] = best[i+len] + 1;
+    }
+  if(best[0] === Infinity) return {n:Infinity, sol:[]};
+  const sol = [];
+  (function dfs(i, acc){
+    if(sol.length >= maxSol) return;
+    if(i === L){ sol.push(acc.slice()); return; }
+    for(let len=Math.min(MAX, L-i); len>=1; len--){
+      const sub = n.substr(i,len);
+      if(!chunkValido(sub)) continue;
+      if(best[i+len] + 1 !== best[i]) continue;
+      acc.push(sub); dfs(i+len, acc); acc.pop();
+    }
+  })(0, []);
+  return {n: best[0], sol};
+}
+
+/* ============ UI ============ */
+
+const $ = id => document.getElementById(id);
+
+function mostraTab(t){
+  for(const [b,v] of [["tNum","vNum"],["tPar","vPar"],["tPeg","vPeg"],["tLst","vLst"]]){
+    $(b).classList.toggle("on", b===t);
+    $(v).hidden = (b!==t);
+  }
+  if(t==="tLst") disegnaStat();
+}
+["tNum","tPar","tPeg","tLst"].forEach(b => $(b).onclick = () => mostraTab(b));
+
+function setModo(m){
+  MODO = m;
+  $("mEx").classList.toggle("on", m==="esatta");
+  $("mPx").classList.toggle("on", m==="prefisso");
+  $("modoNota").innerHTML = m === "esatta"
+    ? "La parola codifica esattamente quelle cifre. Pulita, ma copre ~57% dei codici a 3 cifre."
+    : "Contano solo le <b>prime N consonanti</b>, il resto della parola si ignora. È la convenzione dei sistemi da 1000 caselle. Copertura ~70%.";
+  cercaNumero();
+}
+$("mEx").onclick = ()=>setModo("esatta");
+$("mPx").onclick = ()=>setModo("prefisso");
+
+function chip(sub){
+  if(sub.length <= 2)
+    return `<div class="ck"><b>${sub}</b><i>${peg(sub)}</i></div>`;
+  const ws = (dizio()[sub]||[]).slice(0,3).join(" &middot; ");
+  return `<div class="ck long"><b>${sub}</b><i>${ws}</i></div>`;
+}
+
+function cercaNumero(){
+  const n = $("inNum").value.replace(/\D/g,"").slice(0,12);
+  if($("inNum").value !== n) $("inNum").value = n;
+  if(!n){ ["pOne","pCan","pBest"].forEach(id=>$(id).hidden=true); return; }
+
+  const uniche = (dizio()[n] || []).slice(0,40);
+  $("pOne").hidden = uniche.length === 0;
+  if(uniche.length){
+    $("oneCnt").textContent = (dizio()[n]||[]).length + " trovate";
+    $("oneBox").innerHTML = uniche.map(w=>{
+      const c = codifica(w).codice;
+      return `<li>${w}${c!==n?`<em>${c}</em>`:""}</li>`;
+    }).join("");
+  }
+
+  const can = canonica(n);
+  $("pCan").hidden = false;
+  $("canCnt").textContent = can.length + " immagini";
+  $("canBox").innerHTML = can.map(chip).join('<span class="sep">+</span>');
+
+  const r = migliori(n);
+  const utile = r.n < can.length;
+  $("pBest").hidden = n.length < 3;
+  if(!$("pBest").hidden){
+    const g = $("gainMsg");
+    if(utile){
+      $("bestCnt").textContent = r.n + " immagini";
+      $("bestBox").innerHTML = r.sol.map(s =>
+        `<div class="sol"><div class="chain">${s.map(chip).join('<span class="sep">+</span>')}</div></div>`
+      ).join("");
+      g.className = "gain";
+      g.textContent = `\u2193 ${can.length - r.n} immagine/i in meno rispetto alla canonica.`;
+    } else {
+      $("bestBox").innerHTML = ""; $("bestCnt").textContent = "";
+      g.className = "gain none";
+      g.textContent = MODO === "esatta"
+        ? "Nessun guadagno in modalità esatta. Prova «Prefisso»."
+        : "Nessun guadagno: usa la codifica canonica.";
+    }
+  }
+}
+$("inNum").addEventListener("input", cercaNumero);
+
+function analizzaParola(){
+  const r = codifica($("inPar").value);
+  $("outCode").textContent = r.codice || "\u2014";
+  $("outSteps").innerHTML = r.passi.map(p=>`<u>${p.gr} <b>${p.n}</b></u>`).join("");
+}
+$("inPar").addEventListener("input", analizzaParola);
+
+function disegnaSchedario(){
+  $("pegDig").innerHTML = CIFRE.map((w,i)=>`<div>${i}<em>${w}</em></div>`).join("");
+  $("pegBox").innerHTML = PEGS.map((w,i)=>
+    `<div>${String(i).padStart(2,"0")}<em>${w}</em></div>`).join("");
+}
+disegnaSchedario();
+
+function disegnaStat(){
+  const nEx = L => Object.keys(IDX).filter(k=>k.length===L).length;
+  const nPx = L => Object.keys(PIDX).filter(k=>k.length===L).length;
+  const tot = Object.values(IDX).reduce((a,b)=>a+b.length,0);
+  const pct = (v,t) => v + "/" + t + " (" + (v/t*100).toFixed(v/t<0.1?1:0) + "%)";
+  $("statBox").innerHTML =
+    `<tr><th>Codici</th><th>Esatta</th><th>Prefisso</th></tr>` +
+    `<tr><td>3 cifre</td><td>${pct(nEx(3),1000)}</td><td>${pct(nPx(3),1000)}</td></tr>` +
+    `<tr><td>4 cifre</td><td>${pct(nEx(4),10000)}</td><td>${pct(nPx(4),10000)}</td></tr>` +
+    `<tr><td>5 cifre</td><td>${nEx(5)}</td><td>${nPx(5)}</td></tr>` +
+    `<tr><td>Parole indicizzate</td><td colspan="2">${tot}</td></tr>`;
+  $("lstInfo").innerHTML = UTENTE.length
+    ? `${UTENTE.length} parole tue salvate.` + (lsOk ? "" : ` <span class="warn">Salvataggio non disponibile qui: esporta il .txt.</span>`)
+    : (lsOk ? "Le parole che aggiungi restano salvate su questo dispositivo."
+            : `<span class="warn">Salvataggio non disponibile qui: esporta il .txt per non perderle.</span>`);
+}
+
+$("btnAdd").onclick = ()=>{
+  const nuove = $("txtAdd").value.split(/[\s,;]+/).map(s=>s.trim()).filter(Boolean);
+  if(!nuove.length) return;
+  UTENTE = UTENTE.concat(nuove);
+  salvaUtente(UTENTE);
+  PAROLE = BASE.concat(UTENTE);
+  reindicizza(); $("txtAdd").value=""; disegnaStat(); cercaNumero();
+};
+
+$("btnExp").onclick = ()=>{
+  const testo = PAROLE.slice().sort((a,b)=>a.localeCompare(b,"it")).join("\n");
+  const url = URL.createObjectURL(new Blob([testo], {type:"text/plain;charset=utf-8"}));
+  const a = document.createElement("a");
+  a.href = url; a.download = "parole_schedario.txt";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 1000);
+};
+
+$("btnReset").onclick = ()=>{
+  UTENTE = []; salvaUtente(UTENTE);
+  PAROLE = BASE.slice(); reindicizza(); disegnaStat(); cercaNumero();
+};
+
+setModo("esatta");
+$("inNum").value = "74213";
+cercaNumero();
+</script>
+</body>
+</html>
