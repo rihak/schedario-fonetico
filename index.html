@@ -39,6 +39,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Schedario Tool</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Schedario">
+<link id="appleIcon" rel="apple-touch-icon" href="">
 <style>
   :root{
     --bg:#0f1115; --panel:#171a21; --line:#262b36; --fg:#e6e9ef; --dim:#8b93a3;
@@ -829,6 +833,27 @@ function cercaNumero(){
   }
 }
 $("inNum").addEventListener("input", cercaNumero);
+
+(function iconaHomeScreen(){
+  const size = 180; // dimensione standard apple-touch-icon
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d");
+
+  // sfondo coerente col tema scuro del pannello
+  const g = ctx.createLinearGradient(0,0,size,size);
+  g.addColorStop(0,"#171a21");
+  g.addColorStop(1,"#0f1115");
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,size,size);
+
+  ctx.font = size*0.62 + "px -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("📇", size/2, size/2 + size*0.05);
+
+  document.getElementById("appleIcon").href = c.toDataURL("image/png");
+})();
 
 function analizzaParola(){
   const r = codifica($("inPar").value);
