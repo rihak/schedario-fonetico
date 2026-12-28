@@ -1,5 +1,5 @@
 <!--
-  SCHEDARIO TOOL v3 — compressore di numeri lunghi
+  SCHEDARIO TOOL v4 — compressore di numeri lunghi + allenamento
   File singolo, offline, zero dipendenze. Safari > Condividi > Aggiungi a Home.
 
   SCOPO
@@ -27,6 +27,12 @@
        gl+vocale-non-i->7+5 | c,g +e|i->6 | c,g +resto->7 | q->7 | x->7+0
        s,z->0 | t,d->1 | n->2 | m->3 | r->4 | l->5 | f,v->8 | p,b->9 | vocali,h->skip
   Ambiguita' residua: "gli" letto /gl/ (glicine, negligente) -> lista prefissi.
+
+  ALLENAMENTO (v4)
+  Scheda "Allena": giri sulle 110 caselle in modo voce (il microfono rileva l'inizio della parola, si
+  giudica con un tocco) o testo (cronometro al primo tasto, correzione automatica). Analisi per casella,
+  record, benchmark R4, storico, export/import JSON. Dati in localStorage "schedario_allenamento".
+  Formato e regole di analisi: 08_DATI_ALLENAMENTO.md. Blocchi: allen-core, voce-core (logica), allen-ui.
 
   LISTA
   ~3960 sostantivi concreti italiani, filtrati: solo parole da 3+ consonanti,
@@ -115,6 +121,51 @@
   .grid div{background:var(--pill);border-radius:7px;padding:6px 7px;font-size:12px;
     display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
   .grid div em{font-style:normal;color:var(--dim)}
+
+  /* ---- Allenamento ---- */
+  [hidden]{display:none!important}
+  .tabs button{padding:10px 2px}
+  .sottonav{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+  .sottonav button{flex:1;padding:8px 4px;border:1px solid var(--line);background:var(--bg);color:var(--dim);
+    border-radius:9px;font-size:13px;font-weight:600;cursor:pointer}
+  .sottonav button.on{color:var(--fg);border-color:var(--ok)}
+  .scelte{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .scelte button{padding:8px 10px;border:1px solid var(--line);background:var(--bg);color:var(--dim);
+    border-radius:9px;font-size:13px;font-weight:600;cursor:pointer}
+  .scelte button.on{color:var(--fg);border-color:var(--ok)}
+  .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+  .stimolo{font-size:56px;font-weight:700;text-align:center;letter-spacing:2px;margin:18px 0 6px;
+    font-variant-numeric:tabular-nums;min-height:80px}
+  .stimolo.parola{font-size:40px}
+  .gtesta{display:flex;justify-content:space-between;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+  #gIn{text-align:center}
+  .risp{text-align:center;margin:12px 0}
+  .risp .giusta{font-size:26px;font-weight:700;color:var(--ok)}
+  .risp .tempo{font-size:15px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .risp .conf{font-size:14px;color:var(--warn)}
+  .lampo{outline:3px solid var(--ok);outline-offset:-3px}
+  .tre{display:flex;gap:8px;justify-content:center;margin-top:10px}
+  .tre .btn{flex:1;max-width:160px;font-size:20px;padding:14px}
+  .aiuto{font-size:12px;color:var(--dim);text-align:center;margin-top:10px}
+  .griglia{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
+  .griglia div{border-radius:5px;padding:7px 0;text-align:center;font-size:12px;cursor:pointer;
+    font-variant-numeric:tabular-nums;background:var(--pill)}
+  .c-verde{background:#2f8f5b!important;color:#fff}
+  .c-gialla{background:#d39b2c!important;color:#111}
+  .c-rossa{background:#c8372d!important;color:#fff}
+  .c-grigia{background:var(--pill)!important;color:var(--dim)}
+  .elenco{font-size:14px;margin:0;padding-left:18px}
+  .elenco li{margin:3px 0}
+  .riga-sess{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;
+    border-top:1px solid var(--line);font-size:13px}
+  .riga-sess:first-child{border-top:none}
+  .riga-sess .del{background:none;border:1px solid var(--line);color:var(--dim);border-radius:8px;padding:6px 9px;cursor:pointer}
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9;padding:16px}
+  .overlay .panel{max-width:520px;width:100%;margin:0}
+  .barra{height:10px;background:var(--pill);border-radius:5px;overflow:hidden;margin:10px 0}
+  .barra i{display:block;height:100%;width:0;background:var(--ok);transition:width .05s}
+  svg.and{width:100%;height:150px}
+  @media (max-width:430px){ .tabs{gap:4px} .tabs button{font-size:12px} .sottonav button{font-size:12px} .stimolo.parola{font-size:32px} }
 </style>
 </head>
 <body>
@@ -127,6 +178,7 @@
     <button id="tPar">Parola</button>
     <button id="tPeg">Schedario</button>
     <button id="tLst">Lista</button>
+    <button id="tAll">Allena</button>
   </div>
 
   <section id="vNum">
@@ -203,6 +255,155 @@
       <p class="note" id="addFeedback"></p>
       <p class="note" id="lstInfo"></p>
     </div>
+  </section>
+
+  <section id="vAll" hidden>
+    <div class="sottonav" id="aNav">
+      <button id="aImp" class="on">Giro</button>
+      <button id="aAna">Analisi</button>
+      <button id="aSto">Storico</button>
+      <button id="aDat">Dati</button>
+      <button id="aGuida">?</button>
+    </div>
+    <p class="note warn" id="dAvviso" hidden>Stai usando una scheda di Safari: i dati qui sono separati da quelli
+      dell'icona sulla Home e Safari può cancellarli dopo 7 giorni senza visite. Allenati dall'icona.</p>
+    <p class="note warn" id="aMsg" hidden></p>
+
+    <div id="avImp">
+      <div class="panel">
+        <p class="lbl">Caselle</p>
+        <div class="scelte" id="iSet">
+          <button data-set="tutte">00-99</button><button data-set="cifre">0-9</button>
+          <button data-set="decine">decine…</button><button data-set="difficili">difficili</button>
+          <button data-set="coppie">coppie a rischio</button>
+        </div>
+        <div class="scelte" id="iDecine" hidden></div>
+        <p class="lbl">Direzione</p>
+        <div class="scelte" id="iDir">
+          <button data-dir="np">numero→parola</button><button data-dir="pn">parola→numero</button>
+          <button data-dir="mista">mista</button>
+        </div>
+        <p class="lbl">Quante</p>
+        <div class="scelte" id="iN"><button data-n="20">20</button><button data-n="40">40</button><button data-n="100">100</button></div>
+        <p class="lbl">Modo</p>
+        <div class="scelte" id="iModo"><button data-modo="voce">🎤 voce</button><button data-modo="testo">⌨ testo</button></div>
+        <div class="row">
+          <button class="btn" id="btnBench">Benchmark R4</button>
+          <button class="btn pri" id="btnInizia" style="margin-left:auto">Inizia</button>
+        </div>
+        <p class="note" id="impMsg"></p>
+        <p class="note">Benchmark R4: in R4, stessa ora, stesse condizioni. 00-99 due passate (numero→parola, poi parola→numero).</p>
+      </div>
+    </div>
+
+    <div id="avGiro" hidden>
+      <div class="panel" id="gPanel">
+        <div class="gtesta"><span id="gProg"></span><span id="gClock"></span></div>
+        <div class="stimolo" id="gStimolo"></div>
+        <div id="gZonaTesto">
+          <input type="text" id="gIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <div id="gZonaVoce" hidden>
+          <p class="aiuto" id="gAscolto">· ascolto ·</p>
+          <div class="barra"><i id="gLivello"></i></div>
+        </div>
+        <p class="aiuto" id="gCalib" hidden>Silenzio… taratura del microfono</p>
+        <div class="risp" id="gRisp" hidden>
+          <div class="giusta" id="gGiusta"></div>
+          <div class="tempo" id="gTempo"></div>
+          <div class="conf" id="gConfTxt"></div>
+        </div>
+        <div class="tre" id="gBtnVoce" hidden>
+          <button class="btn" id="gNo">✗</button><button class="btn" id="gRip">↺</button><button class="btn" id="gOk">✓</button>
+        </div>
+        <div id="gConf" hidden>
+          <input type="text" id="gConfIn" list="gConfList" placeholder="cosa hai detto? (facoltativo)" autocomplete="off">
+          <datalist id="gConfList"></datalist>
+          <div class="row"><button class="btn" id="gConfSalta">Salta</button><button class="btn pri" id="gConfOk" style="margin-left:auto">Registra</button></div>
+        </div>
+        <div class="tre" id="gBtnErr" hidden>
+          <button class="btn" id="gRefuso">refuso</button><button class="btn pri" id="gAvanti">avanti</button>
+        </div>
+        <p class="aiuto" id="gAiuto"></p>
+        <div class="row"><button class="btn" id="gStop">Interrompi</button></div>
+      </div>
+      <div id="gMicErr" class="panel" hidden>
+        <p id="gMicErrTxt"></p>
+        <button class="btn pri" id="gVersoTesto">Fai questo giro in modo testo</button>
+      </div>
+    </div>
+
+    <div id="avFine" hidden>
+      <div class="panel">
+        <p class="lbl">Fine giro</p>
+        <div class="code" id="fPunteggio"></div>
+        <table class="stat">
+          <tr><td>Tempo totale (somma risposte)</td><td id="fTempo"></td></tr>
+          <tr><td>Tempo mediano a casella</td><td id="fMediana"></td></tr>
+          <tr><td>Tempo a orologio</td><td id="fOrologio"></td></tr>
+        </table>
+        <p class="note" id="fRecord"></p>
+        <p class="note" id="fFase0"></p>
+        <p class="lbl" style="margin-top:12px">Più lente</p><ul class="elenco" id="fLente"></ul>
+        <p class="lbl" style="margin-top:12px">Errori</p><ul class="elenco" id="fErrori"></ul>
+        <div class="row"><button class="btn" id="fChiudi">Impostazione</button><button class="btn pri" id="fAncora" style="margin-left:auto">Ancora</button></div>
+      </div>
+    </div>
+
+    <div id="avAna" hidden>
+      <div class="panel">
+        <div class="scelte" id="anModo"><button data-modo="voce">voce</button><button data-modo="testo">testo</button></div>
+        <div class="scelte" id="anDir"><button data-dir="0">numero→parola</button><button data-dir="1">parola→numero</button><button data-dir="entrambe">entrambe</button></div>
+        <div class="griglia" id="anCifre" style="margin-bottom:8px"></div>
+        <div class="griglia" id="anGriglia"></div>
+        <p class="note" id="anLegenda"></p>
+        <div id="anDett"></div>
+      </div>
+      <div class="panel"><p class="lbl">Da ridisegnare</p><ul class="elenco" id="anRidis"></ul></div>
+      <div class="panel"><p class="lbl">Confusioni ricorrenti</p><ul class="elenco" id="anConf"></ul></div>
+      <div class="panel"><p class="lbl">Record</p><table class="stat" id="anRec"></table></div>
+      <div class="panel"><p class="lbl">Andamento (tempo mediano per sessione)</p><div id="anAnd"></div></div>
+    </div>
+
+    <div id="avSto" hidden>
+      <div class="panel"><p class="lbl">Sessioni</p><div id="stLista"></div></div>
+    </div>
+
+    <div id="avDat" hidden>
+      <div class="panel">
+        <p class="lbl">Esporta</p>
+        <p class="note" style="margin-top:0">Un file .json con tutto: allenamento, parole aggiunte, compressore.
+          Mettilo nella cartella <b>dati/</b> del progetto: Claude lo legge e aggiorna il log.</p>
+        <div class="row"><button class="btn pri" id="dExp">Esporta</button><button class="btn" id="dCopia">Copia JSON</button></div>
+        <p class="note" id="dExpMsg"></p>
+      </div>
+      <div class="panel">
+        <p class="lbl">Importa</p>
+        <p class="note" style="margin-top:0">Sostituisce <b>tutti</b> i dati di questo dispositivo, dopo conferma.</p>
+        <input type="file" id="dFile" accept=".json,application/json">
+        <textarea id="dIncolla" placeholder="…oppure incolla qui il JSON"></textarea>
+        <div class="row"><button class="btn" id="dImpTesto">Leggi testo incollato</button></div>
+        <p class="note" id="dConfronto"></p>
+        <div class="row" id="dScelta" hidden><button class="btn" id="dAnnulla">Annulla</button><button class="btn pri" id="dConferma" style="margin-left:auto">Sovrascrivi</button></div>
+      </div>
+      <div class="panel">
+        <p class="lbl">Azzera allenamento</p>
+        <p class="note" style="margin-top:0">Cancella solo sessioni e statistiche. Parole e compressore restano.</p>
+        <div class="row"><button class="btn" id="dAzzera">Azzera</button></div>
+        <p class="note" id="dSpazio"></p>
+      </div>
+    </div>
+
+    <div class="overlay" id="gPausa" hidden><div class="panel"><p class="big">In pausa</p>
+      <p class="note">La prova in corso è stata scartata.</p><button class="btn pri" id="gRiprendi">Riprendi</button></div></div>
+    <div class="overlay" id="bPausa" hidden><div class="panel"><p class="big">Fine passata 1</p>
+      <p class="note" id="bPausaTxt"></p><button class="btn pri" id="bContinua">Passata 2: parola→numero</button></div></div>
+    <div class="overlay" id="guida" hidden><div class="panel">
+      <p class="lbl">Guida <span id="guidaNum"></span></p>
+      <div id="guidaPasso"></div>
+      <div class="row"><button class="btn" id="guidaIndietro">‹</button><button class="btn" id="guidaAvanti">›</button>
+        <button class="btn pri" id="guidaChiudi" style="margin-left:auto">Chiudi</button></div>
+    </div></div>
   </section>
 </div>
 
@@ -772,13 +973,14 @@ function migliori(n, maxSol=6){
 const $ = id => document.getElementById(id);
 
 function mostraTab(t){
-  for(const [b,v] of [["tNum","vNum"],["tPar","vPar"],["tPeg","vPeg"],["tLst","vLst"]]){
+  for(const [b,v] of [["tNum","vNum"],["tPar","vPar"],["tPeg","vPeg"],["tLst","vLst"],["tAll","vAll"]]){
     $(b).classList.toggle("on", b===t);
     $(v).hidden = (b!==t);
   }
   if(t==="tLst") disegnaStat();
+  if(typeof allenaMostrata === "function") allenaMostrata(t==="tAll");
 }
-["tNum","tPar","tPeg","tLst"].forEach(b => $(b).onclick = () => mostraTab(b));
+["tNum","tPar","tPeg","tLst","tAll"].forEach(b => $(b).onclick = () => mostraTab(b));
 
 function setModo(m){
   MODO = m;
@@ -920,6 +1122,1092 @@ $("btnReset").onclick = ()=>{
 setModo(caricaModoSalvato());
 $("inNum").value = caricaNumero();
 cercaNumero();
+</script>
+<script id="allen-core">
+"use strict";
+
+/* ============ CASELLE E VALUTAZIONE ============ */
+
+/* Coppie a rischio, nell'ordine di 01_SCHEDARIO_00-99.md §4. */
+const COPPIE_RISCHIO = [
+  ["3","7"], ["2","22"], ["6","32"], ["8","78"], ["05","87"], ["09","90"], ["14","84"], ["18","41"],
+  ["24","68"], ["26","77"], ["29","83"], ["32","36"], ["40","55"], ["47","74"], ["62","78"], ["67","99"],
+];
+
+/* "0".."9" poi "00".."99": le 110 caselle. */
+function idCaselle(){
+  const ids = [];
+  for(let i = 0; i < 10; i++) ids.push(String(i));
+  for(let i = 0; i < 100; i++) ids.push(String(i).padStart(2, "0"));
+  return ids;
+}
+
+const parolaDi = id => peg(id);
+
+/* dir 0 = numero→parola, dir 1 = parola→numero. */
+const rispostaAttesa = (id, dir) => dir === 0 ? parolaDi(id) : id;
+
+/* Cifre (1 o 2) → quell'id; altrimenti l'id la cui parola coincide, ignorando maiuscole e accenti. */
+function trovaCasella(testo){
+  const t = String(testo ?? "").trim();
+  if(/^\d{1,2}$/.test(t)) return t;
+  const k = normalizza(t);
+  if(!k) return null;
+  return idCaselle().find(id => normalizza(parolaDi(id)) === k) ?? null;
+}
+
+/* esito 0 = giusta, 1 = errata; conf = casella con cui l'hai confusa, se riconoscibile. */
+function valutaTesto(id, dir, testo){
+  const t = String(testo ?? "").trim();
+  const giusta = dir === 1 ? t === id : normalizza(t) === normalizza(parolaDi(id));
+  if(giusta) return { esito: 0, conf: null };
+  const c = trovaCasella(t);
+  return { esito: 1, conf: c !== null && c !== id ? c : null };
+}
+
+/* ============ GENERAZIONE DEI GIRI ============ */
+
+/* Copia mescolata (Fisher-Yates). */
+function mescola(arr, rng = Math.random){
+  const a = arr.slice();
+  for(let i = a.length - 1; i > 0; i--){
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/* Per ogni insieme di caselle: (cfg, stato, rng) → id nell'ordine in cui usciranno, già limitati a cfg.n.
+   La direzione la assegna generaGiro. */
+const INSIEMI_GIRO = {
+  tutte:  (cfg, stato, rng) => mescola(idCaselle().filter(id => id.length === 2), rng).slice(0, cfg.n),
+  cifre:  (cfg, stato, rng) => mescola(idCaselle().filter(id => id.length === 1), rng).slice(0, cfg.n),
+  decine: (cfg, stato, rng) => {
+    const scelte = cfg.decine.map(String);
+    return mescola(idCaselle().filter(id => id.length === 2 && scelte.includes(id[0])), rng).slice(0, cfg.n);
+  },
+  /* Caselle rosse o gialle nel modo scelto; in direzione mista conta il colore peggiore delle due. */
+  difficili: (cfg, stato, rng) => {
+    const dirs = cfg.dir === "np" ? [0] : cfg.dir === "pn" ? [1] : [0, 1];
+    const col = dirs.map(d => grigliaColori(stato, cfg.modo, d));
+    const ids = idCaselle().filter(id => {
+      const c = col.map(g => g[id]).reduce(colorePeggiore);
+      return c === "rossa" || c === "gialla";
+    });
+    return mescola(ids, rng).slice(0, cfg.n);
+  },
+  /* Coppie intere, in ordine casuale, a e b di seguito. Si salta la coppia che ripeterebbe un id già nel giro.
+     Alle coppie del file 01 si aggiungono le confusioni ricorrenti rilevate dai dati. */
+  coppie: (cfg, stato, rng) => {
+    const ids = [], chiave = (a, b) => [a, b].sort().join("|");
+    const note = new Set(COPPIE_RISCHIO.map(([a, b]) => chiave(a, b)));
+    const tutte = COPPIE_RISCHIO.concat(confusioni(stato).map(c => [c.a, c.b]).filter(([a, b]) => !note.has(chiave(a, b))));
+    for(const [a, b] of mescola(tutte, rng)){
+      if(ids.length >= cfg.n) break;
+      if(ids.includes(a) || ids.includes(b)) continue;
+      ids.push(a, b);
+    }
+    return ids;
+  },
+};
+
+/* Elenco {id, dir} di un giro libero. Nessuna casella si ripete: l'insieme può dare meno di cfg.n elementi. */
+function generaGiro(cfg, stato, rng = Math.random){
+  if(!Object.prototype.hasOwnProperty.call(INSIEMI_GIRO, cfg.set)) throw new Error("Insieme di caselle sconosciuto: " + cfg.set);
+  const ids = INSIEMI_GIRO[cfg.set](cfg, stato, rng);
+  let dirDi;
+  if(cfg.dir === "np") dirDi = () => 0;
+  else if(cfg.dir === "pn") dirDi = () => 1;
+  else if(cfg.dir === "mista") dirDi = () => rng() < 0.5 ? 0 : 1;
+  else throw new Error("Direzione non valida per un giro libero: " + cfg.dir);
+  return ids.map(id => ({ id, dir: dirDi() }));
+}
+
+/* Benchmark R4: passata numero→parola su 00-99, poi parola→numero con un nuovo ordine. */
+function generaBench(rng = Math.random){
+  const due = idCaselle().filter(id => id.length === 2);
+  return [
+    ...mescola(due, rng).map(id => ({ id, dir: 0 })),
+    ...mescola(due, rng).map(id => ({ id, dir: 1 })),
+  ];
+}
+
+/* ============ GIRO IN CORSO ============ */
+
+/* Un giro: coda di caselle, prove registrate, tempi per passata.
+   Il benchmark ha due passate (una per direzione); il giro libero una sola. */
+class Giro {
+  #coda;
+  #prove = [];
+  #orologio = [];   /* per passata: { min: prima comparsa, max: ultima risposta } */
+
+  constructor({ tipo, cfg, items, t0 }){
+    this.id = t0.toString(36);
+    this.tipo = tipo;
+    this.cfg = Giro.#copiaCfg(cfg);
+    this.t0 = t0;
+    this.#coda = items.map(({ id, dir }) => ({ id, dir, rip: 0, passata: tipo === "bench" ? dir : 0 }));
+  }
+
+  static #copiaCfg(cfg){ return { ...cfg, decine: (cfg.decine || []).slice() }; }
+
+  corrente(){ return this.#coda.length ? { ...this.#coda[0] } : null; }
+
+  posizione(){ return { fatte: this.#prove.length, totale: this.#prove.length + this.#coda.length }; }
+
+  /* Registra la prova della casella corrente e passa alla successiva. */
+  registra({ ms, msTot = null, esito, txt = null, conf = null, dt, tComparsa, tFine }){
+    const c = this.#coda.shift();
+    if(!c) throw new Error("Giro finito: nessuna casella da registrare");
+    this.#prove.push([c.id, c.dir, ms, msTot, esito, txt, conf, c.rip, dt]);
+    const o = this.#orologio[c.passata];
+    if(o){ o.min = Math.min(o.min, tComparsa); o.max = Math.max(o.max, tFine); }
+    else this.#orologio[c.passata] = { min: tComparsa, max: tFine };
+  }
+
+  /* ↺ : la casella corrente passa in fondo alla sua passata e il suo contatore sale. */
+  ripeti(){
+    const c = this.#coda.shift();
+    if(!c) return;
+    c.rip++;
+    let ultima = -1;
+    this.#coda.forEach((x, i) => { if(x.passata === c.passata) ultima = i; });
+    this.#coda.splice(ultima + 1, 0, c);
+  }
+
+  /* Se la risposta non è stata vista la stessa casella si ripresenta così com'è. */
+  scarta(rispostaVista){ if(rispostaVista) this.ripeti(); }
+
+  /* Vero davanti alla prima casella della seconda passata del benchmark. */
+  inizioPassata(){
+    const c = this.corrente();
+    return c !== null && c.passata === 1 && this.#orologio[1] === undefined;
+  }
+
+  finito(){ return this.#coda.length === 0; }
+
+  sessione(stato, t1){
+    return {
+      id: this.id, t0: this.t0, t1, tipo: this.tipo, cfg: Giro.#copiaCfg(this.cfg), stato,
+      orologio: this.#orologio.map(o => o.max - o.min),
+      p: this.#prove.map(r => r.slice()),
+    };
+  }
+}
+
+/* ============ STATO E DATI ============ */
+
+const LS_ALLEN = "schedario_allenamento";
+const VERSIONE = 1;
+const FORMATO_EXPORT = "schedario-tool";
+const SOGLIA_SPAZIO = 2000000;   /* caratteri: oltre, la scheda Dati avvisa */
+
+const statoVuoto = () => ({ v: VERSIONE, sessioni: [], pref: null, guidaVista: false });
+
+/* Oggetto "a dizionario": non null, non array. */
+const eOggettoSemplice = x => typeof x === "object" && x !== null && !Array.isArray(x);
+
+/* Valida e normalizza uno Stato letto da fuori (localStorage o file). Lancia Error con messaggio in italiano. */
+function migra(obj){
+  if(!eOggettoSemplice(obj)) throw new Error("File non valido: i dati di allenamento non sono un oggetto");
+  if(!Number.isFinite(obj.v)) throw new Error("File non valido: versione dei dati mancante o errata");
+  if(obj.v > VERSIONE) throw new Error("Versione più nuova di questo tool: aggiorna la pagina");
+  if(obj.v !== VERSIONE) throw new Error("File non valido: versione dei dati errata");
+  if(!Array.isArray(obj.sessioni)) throw new Error("File non valido: elenco delle sessioni mancante");
+  for(const s of obj.sessioni){
+    if(!eOggettoSemplice(s) || typeof s.id !== "string" || !Number.isFinite(s.t0) || !Array.isArray(s.p))
+      throw new Error("File non valido: una sessione è incompleta");
+  }
+  const pref = obj.pref === undefined ? null : obj.pref;
+  if(pref !== null && !eOggettoSemplice(pref)) throw new Error("File non valido: le impostazioni salvate sono errate");
+  return { v: VERSIONE, sessioni: obj.sessioni, pref, guidaVista: Boolean(obj.guidaVista) };
+}
+
+/* Mai sovrascrive in silenzio dati illeggibili: ne tiene una copia grezza e riparte da vuoto.
+   Il valore originale resta dov'è finché un salvataggio successivo non lo sostituisce. */
+function caricaStato(ls = localStorage){
+  let grezzo;
+  try{ grezzo = ls.getItem(LS_ALLEN); }
+  catch(e){ return { stato: statoVuoto(), backup: null }; }
+  if(grezzo === null) return { stato: statoVuoto(), backup: null };
+  try{
+    return { stato: migra(JSON.parse(grezzo)), backup: null };
+  }catch(e){
+    /* L'originale resta finché non si salva: a ogni apertura si riconosce la copia già fatta invece di farne un'altra. */
+    try{
+      for(let i = 0; i < ls.length; i++){
+        const k = ls.key(i);
+        if(k.startsWith(LS_ALLEN + "_backup_") && ls.getItem(k) === grezzo) return { stato: statoVuoto(), backup: k };
+      }
+    }catch(e2){}
+    try{
+      let n = Date.now();
+      while(ls.getItem(LS_ALLEN + "_backup_" + n) !== null) n++;   /* mai sovrascrivere una copia precedente */
+      const chiave = LS_ALLEN + "_backup_" + n;
+      ls.setItem(chiave, grezzo);
+      return { stato: statoVuoto(), backup: chiave };
+    }catch(e2){ return { stato: statoVuoto(), backup: null }; }
+  }
+}
+
+/* setItem è atomico: se lancia (quota) il valore precedente resta intatto. */
+function salvaStato(stato, ls = localStorage){
+  const testo = JSON.stringify(stato);
+  try{ ls.setItem(LS_ALLEN, testo); return { ok: true, caratteri: testo.length }; }
+  catch(e){ return { ok: false, caratteri: testo.length }; }
+}
+
+/* Sostituisce la sessione con lo stesso id, altrimenti la aggiunge in coda. */
+function salvaSessione(stato, sess){
+  const i = stato.sessioni.findIndex(s => s.id === sess.id);
+  if(i >= 0) stato.sessioni[i] = sess;
+  else stato.sessioni.push(sess);
+}
+
+function eliminaSessione(stato, id){
+  const i = stato.sessioni.findIndex(s => s.id === id);
+  if(i < 0) return false;
+  stato.sessioni.splice(i, 1);
+  return true;
+}
+
+/* ---- export / import ---- */
+
+function creaExport(stato, parole, compressore, ora = new Date()){
+  return JSON.stringify({
+    formato: FORMATO_EXPORT, v: VERSIONE, esportato: ora.toISOString(),
+    allenamento: stato, parole, compressore,
+  });
+}
+
+/* schedario-AAAA-MM-GG.json, con la data locale. */
+function nomeFileExport(ora = new Date()){
+  const d = n => String(n).padStart(2, "0");
+  return "schedario-" + ora.getFullYear() + "-" + d(ora.getMonth() + 1) + "-" + d(ora.getDate()) + ".json";
+}
+
+/* dal = prima sessione iniziata, al = ultima chiusa; null se non ce ne sono. */
+function riepilogoDati(stato, parole){
+  let prove = 0, dal = null, al = null;
+  for(const s of stato.sessioni){
+    prove += s.p.length;
+    const t1 = typeof s.t1 === "number" ? s.t1 : s.t0;
+    if(dal === null || s.t0 < dal) dal = s.t0;
+    if(al === null || t1 > al) al = t1;
+  }
+  return { sessioni: stato.sessioni.length, prove, dal, al, parole: parole.length };
+}
+
+/* Non lancia mai: ok:false con un messaggio in italiano da mostrare così com'è. */
+function leggiImport(testo){
+  let o;
+  try{ o = JSON.parse(testo); }
+  catch(e){ return { ok: false, errore: "File non valido: non è un JSON leggibile" }; }
+  if(!eOggettoSemplice(o) || o.formato !== FORMATO_EXPORT)
+    return { ok: false, errore: "File non valido: non è un export di questo tool" };
+  if(!Number.isFinite(o.v)) return { ok: false, errore: "File non valido: versione mancante o errata" };
+  if(o.v > VERSIONE) return { ok: false, errore: "Versione più nuova di questo tool: aggiorna la pagina" };
+  if(o.v !== VERSIONE) return { ok: false, errore: "File non valido: versione errata" };
+  let allenamento;
+  try{ allenamento = migra(o.allenamento); }
+  catch(e){ return { ok: false, errore: e.message }; }
+  const parole = o.parole === undefined ? [] : o.parole;
+  if(!Array.isArray(parole) || !parole.every(p => typeof p === "string"))
+    return { ok: false, errore: "File non valido: l'elenco delle parole è errato" };
+  const compressore = o.compressore === undefined ? { numero: "", modo: "esatta" } : o.compressore;
+  if(!eOggettoSemplice(compressore) || typeof compressore.numero !== "string"
+      || (compressore.modo !== "esatta" && compressore.modo !== "prefisso"))
+    return { ok: false, errore: "File non valido: i dati del compressore sono errati" };
+  return {
+    ok: true,
+    dati: { allenamento, parole, compressore: { numero: compressore.numero, modo: compressore.modo } },
+    riepilogo: riepilogoDati(allenamento, parole),
+  };
+}
+
+/* Scrive le quattro chiavi, nei formati che l'interfaccia originale rilegge (caricaUtente, caricaNumero,
+   caricaModoSalvato). Se una scrittura fallisce rimette com'erano quelle già toccate: tutto o niente.
+   Ritorna { ok:true } oppure { ok:false, errore }. */
+function applicaImport(dati, ls = localStorage){
+  const chiavi = [LS_KEY, LS_NUM, LS_MODO, LS_ALLEN];
+  const prima = {};
+  try{
+    for(const k of chiavi) prima[k] = ls.getItem(k);
+    ls.setItem(LS_KEY, JSON.stringify(dati.parole));
+    ls.setItem(LS_NUM, dati.compressore.numero);
+    ls.setItem(LS_MODO, dati.compressore.modo);
+    ls.setItem(LS_ALLEN, JSON.stringify(dati.allenamento));   /* la più grande, per ultima */
+    return { ok: true };
+  }catch(e){
+    /* Prima si libera lo spazio, poi si rimettono i valori vecchi: così il ripristino non sfora la quota. */
+    for(const k of chiavi){ try{ ls.removeItem(k); }catch(e2){} }
+    for(const k of chiavi){ if(prima[k] != null){ try{ ls.setItem(k, prima[k]); }catch(e2){} } }
+    return { ok: false, errore: "Spazio insufficiente: import annullato, i dati attuali non sono stati toccati" };
+  }
+}
+
+/* Somma delle lunghezze di chiavi e valori: misura grezza dello spazio usato. */
+function caratteriUsati(ls = localStorage){
+  let n = 0;
+  for(let i = 0; i < ls.length; i++){
+    const k = ls.key(i);
+    n += k.length + (ls.getItem(k) ?? "").length;
+  }
+  return n;
+}
+
+/* ============ ANALISI ============ */
+/* Tutto si ricalcola dalle prove grezze: cambiare queste regole non invalida lo storico.
+   Voce e testo, e le due direzioni, sono gruppi separati e non si mescolano mai. */
+
+const ANALISI = { finestraCasella: 5, minProve: 3, finestraGruppo: 500, gialla: 1.5, rossa: 2,
+                  finestraRidisegna: 20, erroriRidisegna: 3, minConfusioni: 2 };
+const TARGET = { casellaMs: 1000, giro20Ms: 28000, passataMs: 100000 };
+
+const provaDaArray = (p, s) => ({ id: p[0], dir: p[1], modo: s.cfg.modo, ms: p[2], msTot: p[3], esito: p[4],
+  txt: p[5], conf: p[6], rip: p[7], t: s.t0 + p[8], sid: s.id, tipo: s.tipo, statoSess: s.stato });
+
+function proveFlat(stato){
+  const out = [];
+  for(const s of stato.sessioni) for(const p of s.p) out.push(provaDaArray(p, s));
+  return out.sort((a, b) => a.t - b.t);
+}
+function mediana(nums){
+  if(!nums.length) return null;
+  const a = nums.slice().sort((x, y) => x - y), m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+const tempoValido = p => (p.esito === 0 || p.esito === 3) && p.rip === 0 && p.ms !== null;
+const eErrore = p => p.esito === 1 || p.esito === 2;
+const medianaProve = prove => mediana(prove.filter(tempoValido).map(p => p.ms));
+
+function medianaGruppo(stato, modo, dir){
+  return medianaProve(proveFlat(stato).filter(p => p.modo === modo && p.dir === dir).slice(-ANALISI.finestraGruppo));
+}
+
+/* Colore di una casella dalle sue prove (in ordine di tempo) e dalla mediana del gruppo. */
+function coloreDaProve(prove, medG){
+  const f = prove.slice(-ANALISI.finestraCasella);
+  if(f.some(eErrore)) return "rossa";
+  const m = medianaProve(f);
+  if(f.length < ANALISI.minProve || m === null) return "grigia";
+  if(medG === null) return "verde";
+  if(m > ANALISI.rossa * medG) return "rossa";
+  if(m > ANALISI.gialla * medG) return "gialla";
+  return "verde";
+}
+const GRAVITA_COLORE = { verde: 0, grigia: 1, gialla: 2, rossa: 3 };
+const colorePeggiore = (a, b) => GRAVITA_COLORE[a] >= GRAVITA_COLORE[b] ? a : b;
+
+/* dir: 0 | 1 | "entrambe" → { id: colore } per tutte le 110 caselle. */
+function grigliaColori(stato, modo, dir){
+  if(dir === "entrambe"){
+    const a = grigliaColori(stato, modo, 0), b = grigliaColori(stato, modo, 1), o = {};
+    for(const id in a) o[id] = colorePeggiore(a[id], b[id]);
+    return o;
+  }
+  const gr = proveFlat(stato).filter(p => p.modo === modo && p.dir === dir);
+  const medG = medianaProve(gr.slice(-ANALISI.finestraGruppo)), per = {}, o = {};
+  for(const p of gr) (per[p.id] ||= []).push(p);
+  for(const id of idCaselle()) o[id] = coloreDaProve(per[id] || [], medG);
+  return o;
+}
+const coloreCasella = (stato, id, modo, dir) => grigliaColori(stato, modo, dir)[id];
+
+const storiaCasella = (stato, id, limite = 20) => proveFlat(stato).filter(p => p.id === id).reverse().slice(0, limite);
+
+const ordineCasella = id => id.length === 1 ? +id : 10 + +id;
+
+function daRidisegnare(stato){
+  const per = {};
+  for(const p of proveFlat(stato)) (per[p.id] ||= []).push(p);
+  return Object.keys(per)
+    .map(id => ({ id, errori: per[id].slice(-ANALISI.finestraRidisegna).filter(eErrore).length }))
+    .filter(x => x.errori >= ANALISI.erroriRidisegna)
+    .sort((a, b) => b.errori - a.errori || ordineCasella(a.id) - ordineCasella(b.id));
+}
+
+function confusioni(stato){
+  const n = {};
+  for(const p of proveFlat(stato)){
+    if(p.esito !== 1 || !p.conf || p.conf === p.id) continue;
+    const [a, b] = [p.id, p.conf].sort((x, y) => ordineCasella(x) - ordineCasella(y));
+    n[a + "|" + b] = (n[a + "|" + b] || 0) + 1;
+  }
+  return Object.entries(n).filter(([, v]) => v >= ANALISI.minConfusioni)
+    .map(([k, v]) => { const [a, b] = k.split("|"); return { a, b, n: v }; })
+    .sort((x, y) => y.n - x.n);
+}
+
+/* ---- record e sessioni ---- */
+
+const proveSessione = s => s.p.map(p => provaDaArray(p, s));
+
+function chiaveRecord(sess){
+  const c = sess.cfg;
+  if(sess.tipo === "bench") return "B|" + c.modo;
+  if(c.set === "tutte" && [20, 40, 100].includes(c.n)) return `L|${c.n}|${c.dir}|${c.modo}`;
+  return null;
+}
+function valePerRecord(sess){
+  const ps = proveSessione(sess);
+  if(sess.stato === "interrotta") return { vale: false, motivo: "interrotta" };
+  if(ps.some(eErrore)) return { vale: false, motivo: "errori" };
+  if(ps.some(p => p.rip > 0)) return { vale: false, motivo: "ripetizioni" };
+  return { vale: true, motivo: null };
+}
+const tempoTotale = sess => proveSessione(sess).filter(tempoValido).reduce((a, p) => a + p.ms, 0);
+
+function passate(sess){
+  const ps = proveSessione(sess);
+  const una = (dir, sub, i) => ({ dir, prove: sub.length, errori: sub.filter(eErrore).length,
+    ms: sub.filter(tempoValido).reduce((a, p) => a + p.ms, 0), orologio: sess.orologio[i] ?? null });
+  if(sess.tipo === "bench") return [0, 1].map(d => una(d, ps.filter(p => p.dir === d), d));
+  return [una(sess.cfg.dir, ps, 0)];
+}
+
+function records(stato){
+  const out = {};
+  for(const s of stato.sessioni.slice().sort((a, b) => a.t0 - b.t0)){
+    const k = chiaveRecord(s);
+    if(!k) continue;
+    const r = out[k] ||= { migliore: null, ultimo: null };
+    const ms = tempoTotale(s), vale = valePerRecord(s).vale;
+    if(vale && (!r.migliore || ms < r.migliore.ms)) r.migliore = { sid: s.id, ms, t0: s.t0 };
+    r.ultimo = { sid: s.id, ms, t0: s.t0, vale };
+  }
+  return out;
+}
+
+/* Uscita dalla fase 0: solo bench in voce, ogni passata ≤ TARGET.passataMs a zero errori. */
+function esitoFase0(sess){
+  if(sess.tipo !== "bench" || sess.cfg.modo !== "voce") return null;
+  const valida = sess.stato !== "interrotta" && !sess.p.some(p => p[7] > 0);
+  const ps = passate(sess).map(p => ({ ms: p.ms, errori: p.errori, ok: p.errori === 0 && p.ms <= TARGET.passataMs }));
+  return { valida, superata: valida && ps.every(p => p.ok), passate: ps };
+}
+
+function riepilogoSessione(stato, sess){
+  const ps = proveSessione(sess), validi = ps.filter(tempoValido);
+  const conta = e => ps.filter(p => p.esito === e).length;
+  const k = chiaveRecord(sess), v = valePerRecord(sess), tt = tempoTotale(sess);
+  let precedente = null;
+  if(k) for(const s of stato.sessioni)
+    if(s.id !== sess.id && s.t0 < sess.t0 && chiaveRecord(s) === k && valePerRecord(s).vale){
+      const m = tempoTotale(s); if(precedente === null || m < precedente) precedente = m;
+    }
+  return {
+    giuste: conta(0) + conta(3), totale: ps.length, errate: conta(1), vuote: conta(2), refusi: conta(3),
+    ripetizioni: ps.reduce((a, p) => a + p.rip, 0), tempoTotale: tt, mediana: medianaProve(ps),
+    lente: validi.slice().sort((a, b) => b.ms - a.ms).slice(0, 5).map(p => ({ id: p.id, dir: p.dir, ms: p.ms })),
+    errori: ps.filter(eErrore).map(p => ({ id: p.id, dir: p.dir, esito: p.esito, txt: p.txt, conf: p.conf })),
+    record: { chiave: k, precedente, nuovo: !!k && v.vale && (precedente === null || tt < precedente), vale: v.vale, motivo: v.motivo },
+    orologio: sess.orologio, fase0: esitoFase0(sess),
+  };
+}
+
+function andamento(stato, modo, dir){
+  return stato.sessioni.filter(s => s.cfg.modo === modo).slice().sort((a, b) => a.t0 - b.t0)
+    .map(s => ({ t: s.t0, sid: s.id, validi: proveSessione(s).filter(p => p.dir === dir && tempoValido(p)) }))
+    .filter(x => x.validi.length >= 5)
+    .map(x => ({ t: x.t, sid: x.sid, med: mediana(x.validi.map(p => p.ms)) }));
+}
+</script>
+<script id="voce-core">
+"use strict";
+/* ============ RILEVATORE DI INIZIO VOCE ============
+   Lavora tutto sul dispositivo: nessuna rete. Le costanti stanno solo qui, per tararle dopo le prove reali.
+   La pre-enfasi pesa le alte frequenze: S, F, SC (deboli in volume) partono in tempo come R, M, N. */
+
+const VOCE = { frameMs: 10, preEnfasi: 0.95, kSoglia: 4, minAssoluta: 0.003, minSopraMs: 60,
+               silenzioMs: 250, fattoreSilenzio: 0.6, vuotaMs: 5000, calibrazioneMs: 1000 };
+
+class RilevatoreVoce {
+  constructor(sampleRate, cfg = VOCE){
+    this.cfg = cfg; this.sr = sampleRate;
+    this.lenFrame = Math.max(1, Math.round(sampleRate * cfg.frameMs / 1000));
+    this.minSopra = Math.max(1, Math.round(cfg.minSopraMs / cfg.frameMs));
+    this.nSilenzio = Math.max(1, Math.round(cfg.silenzioMs / cfg.frameMs));
+    this.soglia = cfg.minAssoluta; this.rumore = 0;
+    this.prec = 0; this.acc = 0; this.nAcc = 0; this.tFrame = null;
+    this.ultimo = 0; this.storia = []; this.reset();
+  }
+  /* Caratteristiche di frame (RMS dopo pre-enfasi) di un blocco; aggiorna lo stato tra un blocco e l'altro. */
+  #frames(samples, tInizio, cb){
+    for(let i = 0; i < samples.length; i++){
+      if(this.nAcc === 0) this.tFrame = tInizio + i / this.sr;
+      const y = samples[i] - this.cfg.preEnfasi * this.prec; this.prec = samples[i];
+      this.acc += y * y; this.nAcc++;
+      if(this.nAcc === this.lenFrame){ cb(Math.sqrt(this.acc / this.nAcc), this.tFrame); this.acc = 0; this.nAcc = 0; }
+    }
+  }
+  calibra(samples){
+    const f = []; this.#frames(samples, 0, v => f.push(v)); f.sort((a, b) => a - b);
+    this.rumore = f.length ? f[Math.min(f.length - 1, Math.floor(f.length * 0.9))] : 0;
+    this.soglia = Math.max(this.cfg.kSoglia * this.rumore, this.cfg.minAssoluta);
+    return { rumore: this.rumore, soglia: this.soglia };
+  }
+  processa(samples, tInizio){
+    this.#frames(samples, tInizio, (v, t) => {
+      this.ultimo = v;
+      this.storia.push(v); if(this.storia.length > this.nSilenzio) this.storia.shift();
+      if(this.on !== null) return;
+      if(v > this.soglia){ if(this.cand === null) this.cand = t; this.nSopra++; if(this.nSopra >= this.minSopra) this.on = this.cand; }
+      else { this.cand = null; this.nSopra = 0; }
+    });
+  }
+  onset(){ return this.on; }
+  inSilenzio(){ return this.storia.length >= this.nSilenzio && this.storia.every(v => v < this.soglia * this.cfg.fattoreSilenzio); }
+  reset(){ this.on = null; this.cand = null; this.nSopra = 0; }
+  livello(){ return this.ultimo / this.soglia; }
+}
+</script>
+<script id="allen-ui">
+"use strict";
+/* ============ ALLENAMENTO — INTERFACCIA ============ */
+(() => {
+const q = id => document.getElementById(id);
+const fmtS = ms => ms === null || ms === undefined ? "—" : (ms / 1000).toFixed(2).replace(".", ",") + "\"";
+const fmtData = t => new Date(t).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+const DIRN = { np: "numero→parola", pn: "parola→numero", mista: "mista", "np+pn": "due passate" };
+const ESITO = ["giusta", "errata", "vuota", "refuso"];
+const plur = (n, s, p) => n + " " + (n === 1 ? s : p);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ---- stato persistente ---- */
+let STATO, bloccoSalvataggio = false;
+try {
+  const r = caricaStato();
+  STATO = r.stato;
+  if(r.backup) avviso(`Dati di allenamento illeggibili: copia salvata in ${r.backup}. Si riparte da zero.`);
+  else { const raw = localStorage.getItem(LS_ALLEN);
+    if(raw !== null) try { migra(JSON.parse(raw)); } catch(e){
+      bloccoSalvataggio = true;   /* illeggibili e la copia non è riuscita: salvare li cancellerebbe */
+      avviso("Dati di allenamento illeggibili e non copiabili: il salvataggio è sospeso per non perderli. Libera spazio o aggiorna la pagina.");
+    } }
+} catch(e){ STATO = statoVuoto(); bloccoSalvataggio = true; avviso("Memoria del browser non disponibile: i dati non verranno salvati."); }
+
+function avviso(t){ const m = q("aMsg"); m.textContent = t; m.hidden = !t; }
+function salva(){
+  if(bloccoSalvataggio) return;
+  let r; try { r = salvaStato(STATO); } catch(e){ r = { ok: false }; }
+  if(!r.ok) avviso("Spazio pieno: esporta i dati e cancella le sessioni vecchie. L'ultima prova non è stata salvata.");
+}
+
+/* ---- navigazione interna ---- */
+const VISTE = ["avImp", "avGiro", "avFine", "avAna", "avSto", "avDat"];
+const NAV = { aImp: "avImp", aAna: "avAna", aSto: "avSto", aDat: "avDat" };
+function mostraVista(v){
+  for(const x of VISTE) q(x).hidden = x !== v;
+  for(const b in NAV) q(b).classList.toggle("on", NAV[b] === v || (b === "aImp" && (v === "avGiro" || v === "avFine")));
+  if(v === "avAna") disegnaAnalisi();
+  if(v === "avSto") disegnaStorico();
+  if(v === "avDat") disegnaDati();
+}
+for(const b in NAV) q(b).onclick = () => { if(G && !interrompi()) return; mostraVista(NAV[b]); };
+q("dAvviso").hidden = !(navigator.standalone === false);
+
+window.allenaMostrata = vis => {
+  if(!vis){ if(G) pausa(); return; }
+  if(!STATO.guidaVista) apriGuida();
+};
+
+/* ---- impostazione ---- */
+let CFG = Object.assign({ set: "tutte", decine: [], n: 20, dir: "np", modo: "testo" }, STATO.pref || {});
+q("iDecine").innerHTML = [0,1,2,3,4,5,6,7,8,9].map(d => `<button data-decina="${d}">${d}0-${d}9</button>`).join("");
+function disegnaImp(){
+  for(const b of q("iSet").children) b.classList.toggle("on", b.dataset.set === CFG.set);
+  for(const b of q("iDir").children) b.classList.toggle("on", b.dataset.dir === CFG.dir);
+  for(const b of q("iN").children) b.classList.toggle("on", +b.dataset.n === CFG.n);
+  for(const b of q("iModo").children) b.classList.toggle("on", b.dataset.modo === CFG.modo);
+  for(const b of q("iDecine").children) b.classList.toggle("on", CFG.decine.includes(+b.dataset.decina));
+  q("iDecine").hidden = CFG.set !== "decine";
+}
+q("iSet").onclick = e => { const s = e.target.dataset.set; if(s){ CFG.set = s; disegnaImp(); } };
+q("iDir").onclick = e => { const s = e.target.dataset.dir; if(s){ CFG.dir = s; disegnaImp(); } };
+q("iN").onclick = e => { const s = e.target.dataset.n; if(s){ CFG.n = +s; disegnaImp(); } };
+q("iModo").onclick = e => { const s = e.target.dataset.modo; if(s){ CFG.modo = s; disegnaImp(); } };
+q("iDecine").onclick = e => { const d = e.target.dataset.decina; if(d === undefined) return;
+  CFG.decine = CFG.decine.includes(+d) ? CFG.decine.filter(x => x !== +d) : CFG.decine.concat(+d).sort(); disegnaImp(); };
+disegnaImp();
+
+q("btnInizia").onclick = () => {
+  q("impMsg").textContent = "";
+  if(CFG.set === "decine" && !CFG.decine.length){ q("impMsg").textContent = "Scegli almeno una decina."; return; }
+  const items = generaGiro(CFG, STATO);
+  if(!items.length){ q("impMsg").textContent = CFG.set === "difficili"
+    ? "Nessuna casella difficile in questo modo: allenati prima su 00-99." : "Nessuna casella da allenare."; return; }
+  STATO.pref = { ...CFG, decine: CFG.decine.slice() }; salva();
+  avviaGiro(CFG, "libero", items);
+};
+q("btnBench").onclick = () => {
+  avviaGiro({ set: "tutte", decine: [], n: 100, dir: "np+pn", modo: CFG.modo }, "bench", generaBench());
+};
+
+/* ---- giro ---- */
+let G = null;          /* { giro, cfg, items, tipo, tComp, primo, fase, timer, rispVista, pausaPassataVista } */
+let MIC = null;
+
+async function avviaGiro(cfg, tipo, items){
+  G = { giro: new Giro({ tipo, cfg, items, t0: Date.now() }), cfg: { ...cfg }, items, tipo, pausaPassataVista: false, seq: 0 };
+  mostraVista("avGiro");
+  q("gMicErr").hidden = true; q("gPanel").hidden = false;
+  const voce = cfg.modo === "voce";
+  q("gZonaTesto").hidden = voce; q("gZonaVoce").hidden = !voce;
+  q("gAiuto").textContent = voce ? "Di' solo la parola. ✓ giusta · ✗ sbagliata · ↺ partita per un rumore."
+    : "Il tempo si ferma al primo tasto. Invio per inviare una risposta sbagliata.";
+  try { G.lock = await navigator.wakeLock?.request("screen"); } catch(e){}
+  if(voce){
+    try {
+      MIC = MIC || new MicroFono();
+      await MIC.avvia();
+      MIC.onLivello = l => { q("gLivello").style.width = Math.min(100, l * 25) + "%"; };
+      q("gCalib").hidden = false; q("gStimolo").textContent = "";
+      await MIC.calibra();
+      q("gCalib").hidden = true;
+    } catch(e){ return erroreMic(e); }
+  }
+  prossima();
+}
+
+function erroreMic(e){
+  const msg = { "negato": "Permesso del microfono negato. Consentilo nelle impostazioni del browser.",
+    "non-sicuro": "Il microfono funziona solo da una pagina https (GitHub Pages) o dal PC.",
+    "non-supportato": "Questo browser non dà accesso al microfono." }[e && e.codice] || ("Microfono non disponibile: " + (e && e.message));
+  q("gPanel").hidden = true; q("gMicErr").hidden = false; q("gMicErrTxt").textContent = msg;
+}
+q("gVersoTesto").onclick = () => { const g = G; chiudiMic(); avviaGiro({ ...g.cfg, modo: "testo" }, g.tipo, g.items); };
+
+function nascondiRisposta(){
+  for(const x of ["gRisp", "gBtnVoce", "gConf", "gBtnErr"]) q(x).hidden = true;
+  q("gConfTxt").textContent = "";
+}
+
+function intestazione(){
+  const c = G.giro.corrente(), pos = G.giro.posizione();
+  const tot = G.tipo === "bench" ? 100 : pos.totale;
+  const fatte = G.tipo === "bench" ? (c.passata === 1 ? pos.fatte - 100 : pos.fatte) : pos.fatte;
+  q("gProg").textContent = (G.tipo === "bench" ? `Passata ${c.passata + 1} · ` : "") + `${fatte + 1}/${tot}`;
+}
+
+async function prossima(){
+  if(!G || G.fase === "pausa") return;
+  clearTimeout(G.timer);
+  const seq = ++G.seq;
+  nascondiRisposta();
+  if(G.giro.finito()) return fineGiro();
+  if(G.tipo === "bench" && G.giro.inizioPassata() && !G.pausaPassataVista){
+    G.pausaPassataVista = true; G.fase = "interstizio";
+    const p = passate(G.giro.sessione(STATO, Date.now()))[0];
+    q("bPausaTxt").textContent = `Tempo ${fmtS(p.ms)} · errori ${p.errori} · orologio ${fmtS(p.orologio)}`;
+    q("bPausa").hidden = false; return;
+  }
+  const c = G.giro.corrente();
+  intestazione();
+  G.fase = "attesa"; G.primo = null; G.rispVista = false;
+  const st = q("gStimolo");
+  if(G.cfg.modo === "voce"){
+    st.textContent = "";
+    await MIC.attendiSilenzio();
+    if(!G || G.seq !== seq || G.fase !== "attesa") return;
+  }
+  st.textContent = c.dir === 0 ? c.id : parolaDi(c.id);
+  st.classList.toggle("parola", c.dir === 1);
+  if(G.cfg.modo === "testo"){
+    const inp = q("gIn");
+    inp.value = ""; inp.readOnly = false;
+    inp.inputMode = c.dir === 1 ? "numeric" : "text";
+    inp.placeholder = c.dir === 1 ? "numero" : "parola";
+    inp.focus();
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if(!G || G.seq !== seq || G.fase !== "attesa") return;
+    G.tComp = performance.now(); G.fase = "risposta"; q("gPanel").dataset.pronto = seq;
+    G.timer = setTimeout(vuota, VOCE.vuotaMs);
+    if(G.cfg.modo === "voce") MIC.attendiVoce(G.tComp).then(r => { if(G && G.fase === "risposta") r.vuota ? vuota() : onsetVoce(r.ms); });
+  }));
+}
+
+function mostraRisposta(c, ms, confId){
+  q("gGiusta").textContent = c.dir === 0 ? parolaDi(c.id) : c.id;
+  q("gTempo").textContent = ms === null ? "vuota" : fmtS(ms);
+  q("gConfTxt").textContent = confId ? `confusa con ${confId} ${parolaDi(confId)}` : "";
+  q("gRisp").hidden = false; G.rispVista = true;
+}
+
+function registra(esito, extra = {}){
+  const c = G.giro.corrente(), ora = performance.now();
+  G.giro.registra({ ms: G.primo, msTot: extra.msTot ?? null, esito, txt: extra.txt ?? null, conf: extra.conf ?? null,
+    dt: Math.round(Date.now() - G.giro.t0 - (ora - G.tComp)), tComparsa: G.tComp, tFine: ora });
+  STATO_salvaParziale();
+}
+function STATO_salvaParziale(){ salvaSessione(STATO, G.giro.sessione(G.giro.finito() ? "completa" : "interrotta", Date.now())); salva(); }
+
+function vuota(){
+  if(!G || G.fase !== "risposta") return;
+  G.fase = "giudizio"; G.primo = null;
+  if(MIC) MIC.annullaAttesa();
+  const c = G.giro.corrente();
+  if(G.cfg.modo === "testo") q("gIn").readOnly = true;
+  mostraRisposta(c, null);
+  G.esitoPendente = { esito: 2 };
+  q("gRefuso").hidden = true; q("gBtnErr").hidden = false;
+}
+
+/* modo testo */
+q("gIn").addEventListener("input", () => {
+  if(!G || G.fase !== "risposta" || G.cfg.modo !== "testo") return;
+  if(G.primo === null){ G.primo = Math.round(performance.now() - G.tComp); clearTimeout(G.timer); }
+  const c = G.giro.corrente(), v = q("gIn").value.trim();
+  if(c.dir === 1){ const cifre = v.replace(/\D/g, ""); if(cifre !== v) q("gIn").value = cifre;
+    if(cifre.length >= 2) inviaTesto(); }
+  else if(valutaTesto(c.id, 0, v).esito === 0) inviaTesto();
+});
+q("gIn").addEventListener("keydown", e => { if(e.key === "Enter" && G && G.fase === "risposta" && q("gIn").value.trim()) inviaTesto(); });
+
+function inviaTesto(){
+  const c = G.giro.corrente(), txt = q("gIn").value.trim(), msTot = Math.round(performance.now() - G.tComp);
+  const r = valutaTesto(c.id, c.dir, txt);
+  G.fase = "giudizio"; clearTimeout(G.timer);
+  if(r.esito === 0){
+    registra(0, { msTot, txt }); G.fase = "transizione";
+    q("gPanel").classList.add("lampo");
+    setTimeout(() => { q("gPanel").classList.remove("lampo"); if(G && G.fase === "transizione") prossima(); }, 250);
+    return;
+  }
+  q("gIn").readOnly = true;
+  mostraRisposta(c, G.primo, r.conf);
+  G.esitoPendente = { esito: 1, msTot, txt, conf: r.conf };
+  q("gRefuso").hidden = false; q("gBtnErr").hidden = false;
+}
+q("gRefuso").onclick = () => { const p = G.esitoPendente; registra(3, { msTot: p.msTot, txt: p.txt }); prossima(); };
+q("gAvanti").onclick = () => { const p = G.esitoPendente; registra(p.esito, p); prossima(); };
+
+/* modo voce */
+function onsetVoce(ms){
+  clearTimeout(G.timer);
+  G.fase = "giudizio"; G.primo = Math.max(0, Math.round(ms));
+  mostraRisposta(G.giro.corrente(), G.primo);
+  q("gBtnVoce").hidden = false;
+}
+q("gOk").onclick = () => { registra(0); prossima(); };
+q("gRip").onclick = () => { G.giro.ripeti(); prossima(); };
+q("gNo").onclick = () => {
+  q("gBtnVoce").hidden = true; q("gConf").hidden = false; q("gConfIn").value = "";
+  q("gConfList").innerHTML = idCaselle().map(id => `<option value="${id} ${parolaDi(id)}">`).join("");
+  q("gConfIn").focus();
+};
+function confDaTesto(t){
+  t = t.trim(); if(!t) return null;
+  const m = t.match(/^(\d{1,2})\s/); const id = m ? m[1] : trovaCasella(t);
+  return id && idCaselle().includes(id) ? id : null;
+}
+q("gConfOk").onclick = () => { const t = q("gConfIn").value, c = G.giro.corrente(), conf = confDaTesto(t);
+  registra(1, { txt: t.trim() || null, conf: conf === c.id ? null : conf }); prossima(); };
+q("gConfSalta").onclick = () => { registra(1); prossima(); };
+
+/* interruzione e pausa */
+function interrompi(){
+  if(!G || !confirm("Interrompere il giro? Le prove fatte restano salvate.")) return false;
+  if(G.giro.posizione().fatte) { salvaSessione(STATO, G.giro.sessione("interrotta", Date.now())); salva(); }
+  chiudiGiro(); return true;
+}
+q("gStop").onclick = () => { if(interrompi()) mostraVista("avImp"); };
+/* La prova in corso si scarta: se la risposta era già visibile la casella torna in fondo. */
+function pausa(){
+  if(!G || G.fase === "pausa" || G.fase === "interstizio") return;
+  clearTimeout(G.timer); if(MIC) MIC.annullaAttesa();
+  if(G.fase === "risposta" || G.fase === "giudizio") G.giro.scarta(G.rispVista);
+  G.fase = "pausa"; G.seq++; q("gPausa").hidden = false;
+}
+q("gRiprendi").onclick = async () => {
+  q("gPausa").hidden = true; G.fase = "ripresa"; mostraVista("avGiro");
+  if(G.cfg.modo === "voce"){ try { await MIC.avvia(); q("gCalib").hidden = false; await MIC.calibra(); q("gCalib").hidden = true; } catch(e){ return erroreMic(e); } }
+  prossima();
+};
+q("bContinua").onclick = () => { q("bPausa").hidden = true; prossima(); };
+document.addEventListener("visibilitychange", () => { if(document.hidden && G && !q("avGiro").hidden) pausa(); });
+
+function chiudiGiro(){ if(G){ clearTimeout(G.timer); try { G.lock?.release(); } catch(e){} } G = null; chiudiMic(); for(const x of ["gPausa", "bPausa"]) q(x).hidden = true; }
+function chiudiMic(){ if(MIC) MIC.chiudi(); }
+
+/* ---- fine giro ---- */
+let ULTIMO = null;
+function fineGiro(){
+  const sess = G.giro.sessione("completa", Date.now());
+  salvaSessione(STATO, sess); salva();
+  ULTIMO = { cfg: G.cfg, tipo: G.tipo };
+  chiudiGiro();
+  const r = riepilogoSessione(STATO, sess);
+  q("fPunteggio").textContent = `${r.giuste}/${r.totale}`;
+  q("fTempo").textContent = fmtS(r.tempoTotale);
+  q("fMediana").textContent = fmtS(r.mediana);
+  q("fOrologio").textContent = sess.orologio.map(fmtS).join(" + ");
+  const rec = r.record;
+  q("fRecord").textContent = !rec.chiave ? "Questo tipo di giro non ha record (solo 00-99 da 20, 40, 100 e il benchmark)."
+    : !rec.vale ? `Non vale per il record: ${{ errori: "ci sono errori", ripetizioni: "c'è almeno un ↺", interrotta: "interrotta" }[rec.motivo]}.`
+    : rec.nuovo ? `Nuovo record!${rec.precedente !== null ? " Prima: " + fmtS(rec.precedente) : ""}`
+    : `Record: ${fmtS(rec.precedente)}`;
+  if(sess.tipo === "bench"){
+    const ps = passate(sess);
+    const righe = ps.map((p, i) => `Passata ${i + 1}: ${fmtS(p.ms)} · ${plur(p.errori, "errore", "errori")} · orologio ${fmtS(p.orologio)}`).join(" — ");
+    q("fFase0").textContent = !r.fase0 ? `${righe}. Il benchmark in modo testo non chiude la fase 0.`
+      : !r.fase0.valida ? `${righe}. Non valido per la fase 0: c'è almeno un ↺ o è interrotto.`
+      : `${righe}. ${r.fase0.superata ? "Fase 0 superata!" : "Fase 0 non ancora: serve ≤" + TARGET.passataMs / 1000 + "\" a zero errori in entrambe."}`;
+  } else q("fFase0").textContent = sess.cfg.set === "tutte" && sess.cfg.n === 20 ? `Target 20 casuali: ≤${TARGET.giro20Ms / 1000}".` : "";
+  q("fLente").innerHTML = r.lente.map(x => `<li>${x.id} ${parolaDi(x.id)} · ${fmtS(x.ms)}</li>`).join("") || "<li>—</li>";
+  q("fErrori").innerHTML = r.errori.map(x => `<li>${x.id} ${parolaDi(x.id)} · ${ESITO[x.esito]}${x.txt ? " «" + esc(x.txt) + "»" : ""}${x.conf ? " → confusa con " + x.conf + " " + parolaDi(x.conf) : ""}</li>`).join("") || "<li>nessuno</li>";
+  mostraVista("avFine");
+}
+q("fChiudi").onclick = () => mostraVista("avImp");
+q("fAncora").onclick = () => {
+  if(!ULTIMO) return mostraVista("avImp");
+  if(ULTIMO.tipo === "bench") return avviaGiro(ULTIMO.cfg, "bench", generaBench());
+  const items = generaGiro(ULTIMO.cfg, STATO);
+  if(!items.length) return mostraVista("avImp");
+  avviaGiro(ULTIMO.cfg, "libero", items);
+};
+
+/* ---- analisi ---- */
+const AN = { modo: CFG.modo, dir: 0 };
+q("anModo").onclick = e => { if(e.target.dataset.modo){ AN.modo = e.target.dataset.modo; disegnaAnalisi(); } };
+q("anDir").onclick = e => { const d = e.target.dataset.dir; if(d !== undefined){ AN.dir = d === "entrambe" ? d : +d; disegnaAnalisi(); } };
+const nomeChiave = k => { const p = k.split("|");
+  return p[0] === "B" ? `Benchmark R4 · ${p[1]}` : `${p[1]} · ${DIRN[p[2]]} · ${p[3]}`; };
+
+function disegnaAnalisi(){
+  for(const b of q("anModo").children) b.classList.toggle("on", b.dataset.modo === AN.modo);
+  for(const b of q("anDir").children) b.classList.toggle("on", b.dataset.dir === String(AN.dir));
+  const col = grigliaColori(STATO, AN.modo, AN.dir);
+  const cella = id => `<div data-id="${id}" class="c-${col[id]}">${id}</div>`;
+  q("anCifre").innerHTML = idCaselle().filter(id => id.length === 1).map(cella).join("");
+  q("anGriglia").innerHTML = idCaselle().filter(id => id.length === 2).map(cella).join("");
+  const dirs = AN.dir === "entrambe" ? [0, 1] : [AN.dir];
+  const med = dirs.map(d => medianaGruppo(STATO, AN.modo, d)).filter(x => x !== null);
+  q("anLegenda").innerHTML = `Ultime ${ANALISI.finestraCasella} prove per casella. <b>Rossa</b>: un errore o tempo &gt; ${ANALISI.rossa}× la tua mediana ·
+    <b>gialla</b>: &gt; ${ANALISI.gialla}× · <b>grigia</b>: meno di ${ANALISI.minProve} prove. Mediana del gruppo: ${med.length ? med.map(fmtS).join(" / ") : "—"}
+    (target ${fmtS(TARGET.casellaMs)} a casella). Tocca una casella per la sua storia.`;
+  q("anDett").innerHTML = "";
+  const rid = daRidisegnare(STATO);
+  q("anRidis").innerHTML = rid.map(x => `<li>${x.id} ${parolaDi(x.id)} · ${x.errori} errori nelle ultime ${ANALISI.finestraRidisegna}</li>`).join("") || "<li>nessuna</li>";
+  const conf = confusioni(STATO);
+  q("anConf").innerHTML = conf.map(x => `<li>${x.a} ${parolaDi(x.a)} ↔ ${x.b} ${parolaDi(x.b)} · ${x.n}</li>`).join("") || "<li>nessuna</li>";
+  const rec = records(STATO);
+  q("anRec").innerHTML = `<tr><th>Giro</th><th>Record</th><th>Ultimo</th></tr>` + (Object.keys(rec).sort().map(k => {
+    const r = rec[k], tg = k.startsWith("L|20|") ? ` (target ≤${TARGET.giro20Ms / 1000}")` : k === "B|voce" ? ` (target ≤${TARGET.passataMs / 1000}" a passata)` : "";
+    return `<tr><td>${nomeChiave(k)}${tg}</td><td>${r.migliore ? fmtS(r.migliore.ms) : "—"}</td><td>${fmtS(r.ultimo.ms)}${r.ultimo.vale ? "" : " ✗"}</td></tr>`;
+  }).join("") || `<tr><td colspan="3">ancora nessuno</td></tr>`);
+  q("anAnd").innerHTML = graficoAndamento(dirs.map(d => andamento(STATO, AN.modo, d)));
+}
+q("anCifre").onclick = q("anGriglia").onclick = e => {
+  const id = e.target.dataset.id; if(!id) return;
+  const s = storiaCasella(STATO, id);
+  q("anDett").innerHTML = `<p class="lbl" style="margin-top:12px">${id} ${parolaDi(id)}</p>` + (s.length ? `<table class="stat">` +
+    s.map(p => `<tr><td>${fmtData(p.t)} · ${p.modo} · ${p.dir ? "p→n" : "n→p"}</td><td>${ESITO[p.esito]}${p.conf ? " → " + p.conf : ""}${p.rip ? " ↺" : ""}</td><td>${fmtS(p.ms)}</td></tr>`).join("") + `</table>`
+    : `<p class="note">Nessuna prova.</p>`);
+};
+function graficoAndamento(serie){
+  const tutti = serie.flat();
+  if(tutti.length < 2) return `<p class="note">Servono almeno 2 sessioni con 5 risposte giuste.</p>`;
+  const W = 600, H = 150, P = 28, t0 = Math.min(...tutti.map(x => x.t)), t1 = Math.max(...tutti.map(x => x.t));
+  const mMax = Math.max(...tutti.map(x => x.med)) * 1.1;
+  const X = t => P + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * (W - 2 * P), Y = m => H - P - (m / mMax) * (H - 2 * P);
+  const colori = ["var(--ok)", "var(--acc)"];
+  const linee = serie.map((s, i) => s.length ? `<polyline fill="none" stroke="${colori[i]}" stroke-width="2" points="${s.map(x => X(x.t) + "," + Y(x.med)).join(" ")}"/>` +
+    s.map(x => `<circle cx="${X(x.t)}" cy="${Y(x.med)}" r="3" fill="${colori[i]}"/>`).join("") : "").join("");
+  return `<svg class="and" viewBox="0 0 ${W} ${H}"><line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="var(--line)"/>
+    <text x="2" y="${Y(mMax / 1.1) + 4}" font-size="11" fill="var(--dim)">${fmtS(mMax / 1.1)}</text>
+    <text x="2" y="${H - P + 4}" font-size="11" fill="var(--dim)">0</text>${linee}</svg>` +
+    (serie.length > 1 ? `<p class="note">verde: numero→parola · rosso: parola→numero</p>` : "");
+}
+
+/* ---- storico ---- */
+function disegnaStorico(){
+  const ss = STATO.sessioni.slice().sort((a, b) => b.t0 - a.t0);
+  q("stLista").innerHTML = ss.map(s => { const r = riepilogoSessione(STATO, s), c = s.cfg;
+    const tipo = s.tipo === "bench" ? "Benchmark R4" : `${{ tutte: "00-99", cifre: "0-9", decine: "decine " + c.decine.join(","), difficili: "difficili", coppie: "coppie" }[c.set]} · ${DIRN[c.dir]}`;
+    return `<div class="riga-sess" data-sid="${s.id}"><span>${fmtData(s.t0)} · ${tipo} · ${c.modo}${s.stato === "interrotta" ? " · interrotta" : ""}<br>
+      <b>${r.giuste}/${r.totale}</b> · ${fmtS(r.tempoTotale)}</span><button class="del" title="Elimina">🗑</button></div>`; }).join("")
+    || `<p class="note">Nessuna sessione.</p>`;
+}
+q("stLista").onclick = e => {
+  if(!e.target.classList.contains("del")) return;
+  const sid = e.target.closest("[data-sid]").dataset.sid;
+  if(!confirm("Eliminare questa sessione? Non si può annullare.")) return;
+  eliminaSessione(STATO, sid); salva(); disegnaStorico();
+};
+
+/* ---- dati ---- */
+const parolaUtente = () => { try { return JSON.parse(localStorage.getItem(LS_KEY) || "[]"); } catch(e){ return []; } };
+const exportOra = () => creaExport(STATO, parolaUtente(), { numero: caricaNumero(), modo: caricaModoSalvato() });
+const descr = r => `${plur(r.sessioni, "sessione", "sessioni")}, ${plur(r.prove, "prova", "prove")}` +
+  (r.dal ? `, ${new Date(r.dal).toLocaleDateString("it-IT")}–${new Date(r.al).toLocaleDateString("it-IT")}` : "") + `, ${plur(r.parole, "parola", "parole")}`;
+function disegnaDati(){
+  let n = 0; try { n = caratteriUsati(); } catch(e){}
+  q("dSpazio").innerHTML = `Spazio usato: ${Math.round(n / 1000)}k caratteri.` + (n > SOGLIA_SPAZIO ? ` <span class="warn">Quasi pieno: esporta e cancella le sessioni vecchie.</span>` : "");
+  q("dAzzera").textContent = "Azzera"; q("dAzzera").dataset.armato = "";
+}
+q("dExp").onclick = async () => {
+  const testo = exportOra(), nome = nomeFileExport();
+  try {
+    const f = new File([testo], nome, { type: "application/json" });
+    if(matchMedia("(pointer:coarse)").matches && navigator.canShare && navigator.canShare({ files: [f] })){ await navigator.share({ files: [f] }); q("dExpMsg").textContent = "Condiviso."; return; }
+  } catch(e){ if(e && e.name === "AbortError") return; }
+  const url = URL.createObjectURL(new Blob([testo], { type: "application/json" }));
+  const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  q("dExpMsg").textContent = `Scaricato ${nome}.`;
+};
+q("dCopia").onclick = async () => {
+  const testo = exportOra();
+  try { await navigator.clipboard.writeText(testo); }
+  catch(e){ const t = document.createElement("textarea"); t.value = testo; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); }
+  q("dExpMsg").textContent = "JSON copiato negli appunti.";
+};
+let IMPORT = null;
+function preparaImport(testo){
+  const r = leggiImport(testo);
+  q("dScelta").hidden = !r.ok;
+  if(!r.ok){ IMPORT = null; q("dConfronto").innerHTML = `<span class="warn">${esc(r.errore)}</span>`; return; }
+  IMPORT = r.dati;
+  q("dConfronto").innerHTML = `<b>File:</b> ${descr(r.riepilogo)}<br><b>Attuale:</b> ${descr(riepilogoDati(STATO, parolaUtente()))}<br>Sovrascrivere i dati attuali con quelli del file?`;
+}
+q("dFile").onchange = async () => { const f = q("dFile").files[0]; if(f) preparaImport(await f.text()); q("dFile").value = ""; };
+q("dImpTesto").onclick = () => preparaImport(q("dIncolla").value);
+q("dAnnulla").onclick = () => { IMPORT = null; q("dScelta").hidden = true; q("dConfronto").textContent = "Import annullato: nulla è cambiato."; };
+q("dConferma").onclick = () => {
+  if(!IMPORT) return;
+  const r = applicaImport(IMPORT);
+  if(!r.ok){ q("dConfronto").innerHTML = `<span class="warn">${esc(r.errore)}</span>`; return; }
+  location.reload();
+};
+q("dAzzera").onclick = () => {
+  const b = q("dAzzera");
+  if(!b.dataset.armato){ b.dataset.armato = "1"; b.textContent = `Tocca di nuovo per cancellare ${plur(STATO.sessioni.length, "sessione", "sessioni")}`; return; }
+  if(!confirm("Cancellare tutto l'allenamento? Non si può annullare.")) return disegnaDati();
+  STATO = { ...statoVuoto(), guidaVista: STATO.guidaVista, pref: STATO.pref }; salva(); disegnaDati();
+  q("dExpMsg").textContent = "Allenamento azzerato.";
+};
+
+/* ---- microfono ---- */
+class MicroFono {
+  constructor(){ this.ctx = null; this.stream = null; this.ril = null; this.onLivello = null; this.ascoltatori = new Set(); }
+  async avvia(){
+    if(this.ctx && this.ctx.state !== "closed"){ await this.ctx.resume(); return; }
+    if(!window.isSecureContext) throw Object.assign(new Error("pagina non sicura"), { codice: "non-sicuro" });
+    if(!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("non supportato"), { codice: "non-supportato" });
+    try { this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+    catch(e){ throw Object.assign(new Error(e.message), { codice: e.name === "NotAllowedError" || e.name === "SecurityError" ? "negato" : "non-supportato" }); }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new AC(); await this.ctx.resume();
+    this.ril = new RilevatoreVoce(this.ctx.sampleRate);
+    const src = this.ctx.createMediaStreamSource(this.stream);
+    const blocco = (buf, frame) => {
+      const tAudio = frame / this.ctx.sampleRate;
+      this.ril.processa(buf, tAudio);
+      if(this.onLivello) this.onLivello(this.ril.livello());
+      for(const f of this.ascoltatori) f(buf);
+    };
+    try {
+      const codice = `class P extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage({b:c.slice(0),f:currentFrame});return true}}registerProcessor("rv",P);`;
+      const url = URL.createObjectURL(new Blob([codice], { type: "application/javascript" }));
+      await this.ctx.audioWorklet.addModule(url);
+      this.nodo = new AudioWorkletNode(this.ctx, "rv");
+      this.nodo.port.onmessage = e => blocco(e.data.b, e.data.f);
+      src.connect(this.nodo);
+    } catch(e){
+      this.nodo = this.ctx.createScriptProcessor(1024, 1, 1);
+      this.nodo.onaudioprocess = e => blocco(e.inputBuffer.getChannelData(0).slice(0), Math.round(e.playbackTime * this.ctx.sampleRate));
+      src.connect(this.nodo); this.nodo.connect(this.ctx.destination);
+    }
+  }
+  /* istante (performance.now) corrispondente a un tempo dell'orologio audio */
+  aPerf(tAudio){
+    const ts = this.ctx.getOutputTimestamp ? this.ctx.getOutputTimestamp() : null;
+    if(ts && ts.performanceTime) return ts.performanceTime - (ts.contextTime - tAudio) * 1000;
+    return performance.now() - (this.ctx.currentTime - tAudio) * 1000;
+  }
+  async calibra(ms = VOCE.calibrazioneMs){
+    const n = Math.round(this.ctx.sampleRate * ms / 1000), buf = new Float32Array(n); let k = 0;
+    await new Promise(res => { const f = b => { const m = Math.min(b.length, n - k); buf.set(b.subarray(0, m), k); k += m;
+      if(k >= n){ this.ascoltatori.delete(f); res(); } }; this.ascoltatori.add(f); });
+    return this.ril.calibra(buf);
+  }
+  attendiSilenzio(){
+    return new Promise(res => { const f = () => { if(this.ril.inSilenzio()){ this.ascoltatori.delete(f); res(); } }; this.ascoltatori.add(f); });
+  }
+  attendiVoce(tComparsa, timeoutMs = VOCE.vuotaMs){
+    this.annullaAttesa(); this.ril.reset();
+    return new Promise(res => {
+      const t0 = performance.now();
+      const f = () => {
+        const on = this.ril.onset();
+        if(on !== null){
+          const p = this.aPerf(on);
+          if(p < tComparsa){ this.ril.reset(); return; }     /* voce iniziata prima della comparsa: si ignora */
+          this.annullaAttesa(); res({ ms: p - tComparsa });
+        } else if(performance.now() - t0 > timeoutMs){ this.annullaAttesa(); res({ vuota: true }); }
+      };
+      this.attesa = f; this.ascoltatori.add(f);
+    });
+  }
+  annullaAttesa(){ if(this.attesa){ this.ascoltatori.delete(this.attesa); this.attesa = null; } }
+  async chiudi(){
+    this.annullaAttesa(); this.ascoltatori.clear();
+    try { this.stream?.getTracks().forEach(t => t.stop()); await this.ctx?.close(); } catch(e){}
+    this.ctx = null; this.stream = null;
+  }
+}
+
+/* ---- guida ---- */
+const PASSI = [
+  ["Come funziona", `Scegli le caselle e la direzione, poi <b>Inizia</b>. Compare una casella, rispondi, e giudichi <b>subito</b>:
+    niente trascrizione a fine giro, il ricordo non ha tempo di cambiare. Ogni risposta viene misurata e salvata.`],
+  ["Modo voce", `Di' <b>solo la parola</b>, senza "ehm". All'inizio del giro stai in silenzio un secondo: il telefono misura il rumore di fondo.
+    Appena cominci a parlare compare la risposta giusta col tempo. <b>✓</b> giusta · <b>✗</b> sbagliata (puoi scrivere cosa hai detto) ·
+    <b>↺</b> partita per un rumore (la casella torna in fondo e non conta per il tempo). ${VOCE.vuotaMs / 1000}" senza voce = <b>vuota</b>.
+    <div class="row"><button class="btn" id="pmAvvia">Prova microfono</button></div><div class="barra"><i id="pmLivello"></i></div><p class="note" id="pmEsito"></p>`],
+  ["Modo testo", `Il tempo si ferma al <b>primo tasto</b>. Parola→numero: con 2 cifre la risposta parte da sola (le cifre 0-9 con Invio).
+    Numero→parola: se la parola è giusta si chiude da sola, altrimenti Invio. Se hai solo sbagliato a battere, tocca <b>refuso</b>.`],
+  ["Cosa misura il tempo", `Il tempo va dalla comparsa all'<b>inizio</b> della risposta: è il richiamo, non la pronuncia.
+    Per questo è più basso del cronometro che usavi prima: non confrontarli. Il tempo a orologio viene salvato a parte.`],
+  ["Analisi", `Griglia per modo e direzione, sulle ultime ${ANALISI.finestraCasella} prove di ogni casella: <b>rossa</b> un errore o tempo oltre
+    ${ANALISI.rossa}× la tua mediana, <b>gialla</b> oltre ${ANALISI.gialla}×, <b>grigia</b> pochi dati. <b>Da ridisegnare</b>: ${ANALISI.erroriRidisegna}
+    errori nelle ultime ${ANALISI.finestraRidisegna}. <b>Confusioni</b>: coppie sbagliate almeno ${ANALISI.minConfusioni} volte, entrano nel set "coppie a rischio".`],
+  ["Benchmark R4", `In R4, stessa ora, stesse condizioni. Due passate da 100: numero→parola poi parola→numero.
+    La fase 0 è superata con il benchmark <b>in voce</b>: ogni passata ≤${TARGET.passataMs / 1000}" a zero errori, senza ↺.`],
+  ["Dati", `Restano su questo telefono. Usa l'<b>icona sulla Home</b>, non una scheda di Safari (dati separati, e Safari può cancellarli).
+    <b>Esporta</b> spesso e metti il file nella cartella <b>dati/</b> del progetto: Claude lo analizza e aggiorna il log.
+    L'import sostituisce tutto dopo conferma; puoi eliminare una sessione dallo Storico.`],
+];
+let PASSO = 0, MICPROVA = null;
+function apriGuida(){ PASSO = 0; disegnaPasso(); q("guida").hidden = false; }
+function disegnaPasso(){
+  q("guidaNum").textContent = `${PASSO + 1}/${PASSI.length}`;
+  q("guidaPasso").innerHTML = `<p class="big">${PASSI[PASSO][0]}</p><p class="note" style="font-size:14px">${PASSI[PASSO][1]}</p>`;
+  q("guidaIndietro").disabled = PASSO === 0; q("guidaAvanti").disabled = PASSO === PASSI.length - 1;
+  const pm = q("pmAvvia"); if(pm) pm.onclick = provaMicrofono;
+}
+async function provaMicrofono(){
+  q("pmEsito").textContent = "Silenzio…";
+  try {
+    MICPROVA = MICPROVA || new MicroFono(); await MICPROVA.avvia();
+    MICPROVA.onLivello = l => { const b = q("pmLivello"); if(b) b.style.width = Math.min(100, l * 25) + "%"; };
+    await MICPROVA.calibra();
+    q("pmEsito").textContent = "Ora di' una parola…";
+    await MICPROVA.attendiSilenzio();
+    const t = performance.now(); const r = await MICPROVA.attendiVoce(t);
+    q("pmEsito").textContent = r.vuota ? `Niente rilevato in ${VOCE.vuotaMs / 1000}": avvicinati o parla più forte.` : `Voce rilevata dopo ${fmtS(r.ms)}. Riprova quando vuoi.`;
+  } catch(e){ q("pmEsito").textContent = e.codice === "negato" ? "Permesso del microfono negato." : e.codice === "non-sicuro" ? "Serve la pagina https (GitHub Pages)." : "Microfono non disponibile."; }
+}
+function chiudiMicProva(){ if(MICPROVA){ MICPROVA.chiudi(); MICPROVA = null; } }
+q("guidaAvanti").onclick = () => { chiudiMicProva(); PASSO = Math.min(PASSI.length - 1, PASSO + 1); disegnaPasso(); };
+q("guidaIndietro").onclick = () => { chiudiMicProva(); PASSO = Math.max(0, PASSO - 1); disegnaPasso(); };
+q("guidaChiudi").onclick = () => { chiudiMicProva(); q("guida").hidden = true; if(!STATO.guidaVista){ STATO.guidaVista = true; salva(); } };
+q("aGuida").onclick = apriGuida;
+
+window.STATO_ALLEN = () => STATO;   /* per i test */
+})();
 </script>
 </body>
 </html>
