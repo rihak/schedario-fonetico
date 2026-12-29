@@ -2008,8 +2008,8 @@ async function prossima(auto = false){
   q("gTavStimolo").innerHTML = c.dir === 2 ? svgTavola(c.id) : "";
   if(G.cfg.modo === "testo"){
     const inp = q("gIn");
-    /* In mista la direzione cambia dopo risposte giuste (senza tocco): una sola tastiera, quella con le lettere. */
-    const numerica = G.cfg.dir !== "mista" && rispostaNumerica(c.dir);
+    /* Dopo una risposta giusta (auto) il fuoco resta: iOS cambia tastiera col solo inputMode (verificato in mista su iPhone). */
+    const numerica = rispostaNumerica(c.dir);
     if(!auto) inp.blur();
     inp.value = ""; inp.readOnly = false;
     inp.inputMode = numerica ? "numeric" : "text";
@@ -2390,7 +2390,7 @@ const PASSI = [
     <b>↺</b> partita per un rumore (la casella torna in fondo e non conta per il tempo). ${VOCE.vuotaMs / 1000}" senza voce = <b>vuota</b>.
     <div class="row"><button class="btn" id="pmAvvia">Prova microfono</button></div><div class="barra"><i id="pmLivello"></i></div><p class="note" id="pmEsito"></p>`],
   ["Modo testo", `Il tempo si ferma al <b>primo tasto</b>. Parola→numero: appena hai battuto le cifre giuste (1 per 0-9, 2 per 00-99) la risposta parte da sola.
-    Numero→parola: se la parola è giusta si chiude da sola, altrimenti <b>Invia</b>. In mista la tastiera resta quella con le lettere. Se hai solo sbagliato a battere, tocca <b>refuso</b>.`],
+    Numero→parola: se la parola è giusta si chiude da sola, altrimenti <b>Invia</b>. Se hai solo sbagliato a battere, tocca <b>refuso</b>.`],
   ["Tavole illustrate", `Ogni casella ha la sua tavola. Compare <b>dopo</b> la risposta (mai come domanda in numero→parola: la darebbe
     già), e se sbagli vedi affiancate la casella giusta e quella con cui l'hai confusa. Direzione <b>immagine→numero</b>: vedi la tavola
     e dici il numero, senza passare dalla parola. Se una tavola non corrisponde alla tua scena, <b>spegnila</b> dalla scheda Schedario.`],
